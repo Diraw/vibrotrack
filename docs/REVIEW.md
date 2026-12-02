@@ -1,9 +1,9 @@
-# Review and curation (fallback)
+# Review and curation (tools)
+
+For official data, use the mandatory operator approval and archive gates in the [standard workflow](DATA_WORKFLOW.md). The automated flow below is technical preparation, not approval.
 
 The default pipeline is extract -> **refine** -> geometry -> index/accept/verify.
-`refine` fills the holes a linked track proves must exist, so manual review is no
-longer a required pass: it is the fallback for the holes `refine` refused and the
-optional spot check. The review layer never calls the detector and never edits
+`refine` proposes image-based recovery for track holes. Formal archiving still requires the operator review and approval defined above. The review layer never calls the detector and never edits
 the original `chunk_*.npz`.
 
 ## 0. The automatic recovery is the default
@@ -39,8 +39,15 @@ manually curated totals exactly (4,644,516 rows, 516 tracks, 0 gap rows).
 The output is a complete batch (masks, apparatus, README are copied), so
 `geometry`, `index`, `accept` and `verify` run on it directly.
 
-Run `review` on the refined case afterwards: only the holes that `refine`
-refused will be queued. Curation stays available as the fallback, not a step.
+Run `review` on the refined case afterwards. For a formal review add registered events with `--review-record`, including equal-count false positives, suspected ID swaps, and active anchors. Count-only review is not an approval gate.
+
+For a startup gap, `--head-fill N` walks backwards from later detections. For
+selected frames that need candidates from the image alone, add
+`--recover-rim FRAME [FRAME ...]` with zero-based source frame numbers. The
+masked rim template proposes candidates after track-based recovery. The same
+local fit, marker and spacing checks used by Hough recovery assess the new
+centres. The interior mask applies to both seeds and fitted centres. The
+recovery method and selected frames are recorded in `refine.json`.
 
 ## 1. Build a review queue
 
@@ -93,12 +100,28 @@ Open `tools/review_editor.html` in a browser, then:
 5. undo with <kbd>Ctrl</kbd>+<kbd>Z</kbd>, navigate with the arrow keys. The
    sidebar shows `缺 N` / `1/2` / `✓` per frame plus an overall count, so a frame
    that is short two particles is not signed off after one click;
-6. click **保存 review_actions.json**; the header button **操作说明** explains
+6. click **导出本组**; the header button **操作说明** explains
    all of the above without taking space on the page;
 7. reopening the same directory restores its `review_actions.json` automatically,
    so a session resumes where it stopped; edits are written back to that file
    as you work (pick the directory with write access), with a local-storage
    copy as a fallback.
+
+Serve the batch manifest locally to open the editor directly from a link.
+
+```bash
+python tools/serve_review.py --batch path/to/review_batch.json
+```
+
+Open the printed URL with `?batch=/review-data/review_batch.json`. The manifest
+uses `{"schema":"review-batch/v1","packages":["case01","case02"]}`, with package
+directories relative to the manifest. To open just one package, launch with
+`--queue path/to/review_queue.json` and open the printed `?queue=` URL.
+The service binds to `127.0.0.1` and reads the selected review files. In link
+mode use **导出本组** to export the current group's actions or **导出整批**
+to download one ZIP containing each loaded group's action JSON.
+Drag the horizontal sidebar divider or use its up and down arrow keys to resize
+the event list and event detail. Decision controls sit above the canvas.
 
 Nothing is uploaded. The editor writes only an action log; it does not write
 back to the automatic chunks.
@@ -216,3 +239,13 @@ vibrotrack plot \
 - keep `review_actions.json`, `review.json` and the curated hashes with the
   analysis record;
 - a skipped action is visible in `review.json`; do not silently ignore it.
+
+
+## A/B 单帧差异图册
+
+对比两套检测器或版本时，按 [A/B 核验图册](REVIEW_ATLAS.md) 交付总览 PNG 与逐帧 PDF，并按「帧号 + 编号」回收标注。这与上面的单检测器修订队列分开；不把未核分歧当作真值。
+
+
+## 一条事件只裁决一次
+
+轨迹项在同一个页面内通过事件里的帧按钮切换，疑点帧与参照帧共享裁决。青色圈和标签是导出的目标观测，连线使用当前候选的真实前驱；看不到轨迹证据时先留待核。原图单帧是否正确与关联是否正确分开确认。保存的 review_actions.json 要加载在原绑定版本上；应用修正、重连、复查和正式归档见 [DATA_WORKFLOW.md](DATA_WORKFLOW.md)。

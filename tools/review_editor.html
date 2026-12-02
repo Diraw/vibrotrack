@@ -16,9 +16,16 @@
   #manualBox { margin-top:6px; color:var(--muted); font-size:13px; }
   #manualBox summary { cursor:pointer; }
   #manualBox .row { margin-top:6px; }
-  main { display:grid; grid-template-columns:250px minmax(0,1fr); flex:1 1 auto; min-height:0; }
-  aside { border-right:1px solid var(--line); background:var(--panel); padding:12px; overflow:auto; min-height:0; }
-  #frameList { list-style:none; padding:0; margin:10px 0 0; }
+  main { display:grid; grid-template-columns:clamp(250px, 21vw, 350px) minmax(0,1fr); flex:1 1 auto; min-height:0; }
+  aside { display:flex; flex-direction:column; min-width:0; min-height:0; border-right:1px solid var(--line); background:var(--panel); padding:10px; }
+  #reviewPanes { display:grid; flex:1; min-height:0; grid-template-rows:minmax(0,1fr); }
+  #reviewPanes:has(#reviewEventBar:not([hidden])) { grid-template-rows:minmax(0,calc((100% - 16px) * var(--list-share, .38))) 16px minmax(0,1fr); }
+  #reviewListPane { min-height:0; overflow:auto; overflow-wrap:anywhere; }
+  #reviewSplitter { display:grid; place-items:center; cursor:row-resize; touch-action:none; user-select:none; border-radius:4px; }
+  #reviewSplitter::before { content:""; width:42px; height:4px; border-radius:3px; background:#6b8399; }
+  #reviewSplitter:hover, #reviewSplitter:focus-visible, aside.resizing #reviewSplitter { background:#31475c; }
+  aside.resizing { cursor:row-resize; user-select:none; }
+  #frameList { list-style:none; padding:0 2px; margin:10px 0 0; }
   #frameList li { padding:7px 8px; border:1px solid transparent; border-radius:6px; cursor:pointer; display:flex; justify-content:space-between; gap:8px; }
   #frameList li:hover { border-color:var(--line); }
   #frameList li.active { background:#243245; border-color:#52708e; }
@@ -50,18 +57,79 @@
   kbd { background:#263646; border:1px solid #40566b; border-radius:4px; padding:1px 5px; font-size:12px; }
   .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:6px; }
   .swatch { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+
+  [hidden] { display:none !important; }
+  #reviewEventBar { display:flex; min-height:0; overflow:hidden; border:1px solid var(--line); border-radius:8px; background:var(--bg); overflow-wrap:anywhere; }
+  #reviewDetails { display:grid; align-content:start; flex:1; gap:8px; min-width:0; overflow:auto; padding:9px; }
+  #reviewDetails > .warning:empty, #reviewDetails > .evidence:empty { display:none; }
+  .reviewFrames { max-height:clamp(72px, 16vh, 144px); overflow:auto; align-content:start; gap:5px; padding:2px; }
+  .reviewFrames button { max-width:100%; padding:5px 8px; overflow-wrap:anywhere; }
+  #reviewToolbar, .reviewNavigation, .reviewChoices, .reviewControls { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-width:0; }
+  #reviewToolbar { flex:none; padding:7px 9px; margin-bottom:10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); gap:8px 14px; }
+  .reviewControls { flex:1 1 auto; }
+  #reviewToolbar button { min-height:30px; padding:4px 8px; font-size:13px; white-space:nowrap; }
+  .compactLabel { display:none; }
+  #reviewEventBar select, #reviewDecision input { min-height:36px; color:var(--fg); background:#263646; border:1px solid #40566b; border-radius:6px; padding:7px 10px; font:inherit; }
+  #reviewEventBar select { width:100%; }
+  #reviewDecision input { flex:1 1 220px; min-width:0; }
+  #reviewEventBar :focus-visible, #reviewToolbar :focus-visible, #frameList :focus-visible { outline:2px solid var(--cyan); outline-offset:2px; }
+  #reviewEventBar select:disabled { opacity:.6; }
+  #reviewEventBar .warning { color:var(--orange); }
+  #reviewEventBar .evidence { overflow-wrap:anywhere; white-space:normal; }
+  #frameList button { width:100%; display:flex; justify-content:space-between; text-align:left; gap:8px; }
+  #frameList li { display:block; padding:0; margin-bottom:5px; }
+  #frameList button[aria-current=true] { border-color:var(--cyan); }
+  #batchControl { position:relative; flex:none; margin-bottom:8px; }
+  #batchSelect { display:flex; width:100%; align-items:center; justify-content:space-between; gap:8px; margin-top:4px; padding:7px; font:inherit; text-align:left; }
+  #batchName { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #batchSelect::after { content:""; flex:none; width:6px; height:6px; margin-right:3px; border:solid currentColor; border-width:0 1px 1px 0; transform:rotate(45deg) translateY(-2px); }
+  #batchMenu { position:absolute; z-index:5; inset:calc(100% + 4px) 0 auto; max-height:min(260px,40vh); overflow:auto; padding:4px; background:var(--panel); border:1px solid var(--line); border-radius:6px; box-shadow:0 6px 16px #0007; }
+  #batchMenu button { display:block; width:100%; padding:6px; text-align:left; overflow-wrap:anywhere; background:transparent; border-color:transparent; }
+  #batchMenu button:hover { background:#31475c; }
+  #batchMenu button[aria-current=true] { border-color:var(--cyan); background:#243245; }
+  @media (max-width:800px) {
+    main { grid-template-columns: minmax(135px, 34%) minmax(0,1fr); }
+    aside, section { padding:8px; }
+    #canvasWrap { min-height:110px; }
+    #frameList button { font-size:12px; padding:4px; gap:5px; }
+    #frameList button span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #frameList .delta { flex:none; white-space:nowrap; }
+  }
+  @media (max-height:560px) {
+    header { padding:7px 10px; }
+    h1 { margin-bottom:4px; }
+    header .controls { gap:5px; font-size:12px; }
+    section { overflow:auto; }
+    .toolbar, #reviewToolbar { gap:4px; margin-bottom:6px; }
+    #status { font-size:12px; }
+    #reviewToolbar { padding:4px; }
+    .toolbar button, #reviewToolbar button { min-height:25px; padding:3px 5px; font-size:12px; }
+    .reviewNavigation, .reviewChoices, .reviewControls { gap:4px; }
+    #reviewEventBar select, #reviewDecision input { min-height:28px; padding:4px 6px; }
+  }
+  @media (max-width:800px) and (max-height:560px) {
+    .wideLabel { display:none; }
+    .compactLabel { display:inline; }
+    header .controls button { padding:4px 6px; font-size:12px; }
+    #loadState, #saveState { font-size:11px; }
+    .toolbar button { padding-inline:4px; font-size:11px; }
+    #zoomLabel { font-size:11px; }
+    #reviewDecision { flex-basis:100%; }
+    #reviewDecision input { flex-basis:90px; }
+  }
 </style>
 </head>
 <body>
 <header>
   <h1>vibrotrack · review / curation</h1>
   <div class="row controls">
-    <button id="pickBtn">打开 review 目录</button>
-    <button id="saveBtn" disabled>保存 review_actions.json</button>
+    <button id="pickBtn" aria-label="打开 review 目录"><span class="wideLabel">打开 review 目录</span><span class="compactLabel">打开目录</span></button>
+    <button id="saveBtn" disabled>导出本组</button>
+    <button id="saveBatchBtn" disabled hidden>导出整批</button>
     <span id="saveState" class="muted"></span>
     <button id="importBtn" disabled title="继续上次的标注">载入已有动作</button>
     <input id="actionsInput" type="file" accept=".json,application/json" hidden>
-    <span id="loadState" class="muted">打开 review 目录（或把目录拖进页面）即可载入 queue 和帧图</span>
+    <span id="loadState" class="muted">打开单组或批次目录，也可以拖入目录</span>
     <button id="helpBtn" title="操作说明">操作说明</button>
   </div>
   <details id="manualBox">
@@ -73,26 +141,49 @@
   </details>
 </header>
 <main>
-  <aside>
-    <div><strong>异常帧</strong></div>
-    <div id="stats" class="muted" style="margin-top:5px">未载入</div>
-    <div id="progress" class="muted" style="margin-top:4px"></div>
-    <ul id="frameList"></ul>
+  <aside id="reviewSidebar">
+    <div id="batchControl" hidden>
+      <span id="batchLabel">复核组</span>
+      <button id="batchSelect" type="button" aria-labelledby="batchLabel batchName" aria-expanded="false" aria-controls="batchMenu"><span id="batchName"></span></button>
+      <div id="batchMenu" role="group" aria-label="可选复核组" hidden></div>
+    </div>
+    <div id="reviewPanes">
+      <div id="reviewListPane" role="region" aria-label="待审事件">
+        <div><strong>待审事件</strong></div>
+        <div id="stats" class="muted" style="margin-top:5px">未载入</div>
+        <div id="progress" class="muted" style="margin-top:4px"></div>
+        <ul id="frameList"></ul>
+      </div>
+      <div id="reviewSplitter" role="separator" aria-orientation="horizontal" aria-label="调整待审列表高度"
+           aria-controls="reviewListPane" aria-valuemin="15" aria-valuemax="70" aria-valuenow="38" tabindex="0" hidden></div>
+      <div id="reviewEventBar" role="region" aria-label="当前事件详情" hidden>
+        <div id="reviewDetails" tabindex="0" aria-label="帧和证据"></div>
+      </div>
+    </div>
   </aside>
   <section>
     <div class="toolbar">
-      <button id="addBtn" class="active">添加颗粒（点击空白处）</button>
-      <button id="removeBtn">删除颗粒（点击圆圈）</button>
+      <button id="inspectBtn" class="active">查看</button>
+      <button id="rawBtn" aria-pressed="false">原图</button>
+      <button id="addBtn" aria-label="添加颗粒（点击空白处）"><span class="wideLabel">添加颗粒（点击空白处）</span><span class="compactLabel">添加</span></button>
+      <button id="removeBtn" aria-label="删除颗粒（点击圆圈）"><span class="wideLabel">删除颗粒（点击圆圈）</span><span class="compactLabel">删除</span></button>
       <button id="undoBtn" disabled>撤销</button>
-      <button id="hintBtn" class="active">参考位置</button>
+      <button id="hintBtn" class="active" aria-label="参考位置"><span class="wideLabel">参考位置</span><span class="compactLabel">参考</span></button>
       <button id="zoomOutBtn">−</button>
       <span id="zoomLabel" class="muted">100%</span>
       <button id="zoomInBtn">+</button>
       <button id="fitBtn">适应</button>
       <button id="oneToOneBtn">1:1</button>
-      <button id="prevBtn" disabled>上一帧</button>
-      <button id="nextBtn" disabled>下一帧</button>
       <span id="status"></span>
+    </div>
+    <div id="reviewToolbar" role="region" aria-label="审核操作" hidden>
+      <nav class="reviewNavigation" aria-label="事件与帧导航">
+        <button id="prevEventBtn" type="button" disabled>上一事件</button>
+        <button id="nextEventBtn" type="button" disabled>下一事件</button>
+        <button id="prevBtn" type="button" disabled>上一帧</button>
+        <button id="nextBtn" type="button" disabled>下一帧</button>
+      </nav>
+      <div id="reviewDecision" class="reviewControls" hidden></div>
     </div>
     <div id="canvasWrap">
       <canvas id="canvas" width="800" height="600"></canvas>
@@ -113,15 +204,17 @@
   <button id="helpClose" title="关闭">×</button>
   <h2>操作说明</h2>
   <ul>
-    <li><b>载入</b>　打开 review 目录（或把该目录拖进页面）会一次载入 queue 和帧图；只有浏览器不支持目录选择时才需在「手动选择」里选两个。</li>
+    <li><b>载入</b>　打开或拖入单组复核目录，也可选择包含多组的父目录，然后用左侧「复核组」切换。</li>
+    <li><b>本地链接</b>　用 <code>?batch=/review-data/review_batch.json</code> 或 <code>?queue=/review-data/review_queue.json</code> 自动载入。本地链接模式的裁决暂存在浏览器，使用「保存」导出。</li>
     <li><b>视角</b>　滚轮缩放，按住左键拖动平移（拖过 3 px 不会误加点）；<kbd>0</kbd> 适应窗口，<kbd>+</kbd> / <kbd>−</kbd> 缩放。</li>
     <li><b>补检</b>　点击空白处补一个颗粒，点击圆圈删除该颗粒；<kbd>←</kbd> / <kbd>→</kbd> 切换异常帧。</li>
     <li><b>参考位置</b>　青色虚线圆是缺失颗粒的预测位置（按相邻帧推测），放好点后自动隐去，可用「参考位置」开关。</li>
     <li><b>「缺 N」标签</b>　点击把画面移到参考位置；目标在画面外时标签贴在画布边缘并带箭头。</li>
-    <li><b>进度</b>　左侧每帧显示 <b>缺 N</b> / <b>1/2</b> / <b>✓</b>，顶部汇总还差多少、完成几帧，防止一帧缺两颗只补了一颗。</li>
+    <li><b>事件</b>　画布上方可以切换事件、翻帧和直接裁决。进入事件时优先显示第一张疑点帧的前一帧。拖动左侧分隔条或聚焦后用 <kbd>↑</kbd> / <kbd>↓</kbd> 调整区域高度。</li>
+    <li><b>进度</b>　同一跨帧事件只裁决一次，使用事件内帧按钮查看前后关联。计数达标不等于轨迹或真值已验收。</li>
     <li><b>朝向</b>　添加的颗粒只记录中心和半径；curate 会用局部暗色 marker 估朝向，失败则保持无效。</li>
     <li><b>继续标注</b>　已导出过动作日志时，重新打开同一目录后点「载入已有动作」选那个 json，已补的点会回到画面，再接着补剩下的就行。</li>
-    <li><b>保存</b>　保存后把 <code>review_actions.json</code> 交给 <code>vibrotrack curate</code>。图片不会上传，全部在本地浏览器处理。</li>
+    <li><b>导出</b>　「导出本组」下载当前组的动作 JSON。「导出整批」把所有已加载组的动作 JSON 放进一个 ZIP，包括浏览器暂存的裁决。</li>
   </ul>
 </dialog>
 <script>
@@ -135,10 +228,14 @@
     files: new Map(),
     images: new Map(),
     frameIndex: 0,
-    mode: 'add',
+    activeReview: null,
+    reviewItems: [],
+    mode: 'inspect',
+    rawOnly: false,
     showHints: true,
     edits: new Map(),   // frame -> {removed:Set<number>, added:[{xy_px,radius_px}]}
     history: [],
+    eventDecisions: new Map(),
     imageToken: 0,
     image: null,
     view: {scale: 1, x: 0, y: 0},
@@ -148,9 +245,55 @@
     skipClick: false,
     hintHitboxes: [],
     hoverHint: -1,
-    dirHandle: null,
+    targetIndex: 0,
+    eventView: null,
+    packages: [],
+    activePackage: null,
     loadNote: '',
   };
+
+  const sidebar = $('reviewSidebar');
+  const splitter = $('reviewSplitter');
+  const splitKey = 'vibrotrack:review-sidebar-list-percent';
+  let listPercent = 38;
+  function setListPercent(value) {
+    listPercent = Math.max(15, Math.min(70, Math.round(value)));
+    sidebar.style.setProperty('--list-share', listPercent / 100);
+    splitter.setAttribute('aria-valuenow', listPercent);
+  }
+  function saveListPercent() {
+    try { localStorage.setItem(splitKey, String(listPercent)); } catch {}
+  }
+  try { setListPercent(Number(localStorage.getItem(splitKey)) || 38); } catch {}
+  const listPane = $('reviewListPane');
+  const detailPane = $('reviewEventBar');
+  const paneHeight = () => listPane.clientHeight + detailPane.offsetHeight;
+  let splitDrag;
+  splitter.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0 || splitDrag) return;
+    ev.preventDefault();
+    splitter.focus({preventScroll:true});
+    splitter.setPointerCapture(ev.pointerId);
+    splitDrag = {y:ev.clientY, percent:listPercent, available:paneHeight()};
+    sidebar.classList.add('resizing');
+  });
+  splitter.addEventListener('pointermove', ev => {
+    if (splitDrag?.available && splitter.hasPointerCapture(ev.pointerId)) {
+      setListPercent(splitDrag.percent + 100 * (ev.clientY - splitDrag.y) / splitDrag.available);
+    }
+  });
+  splitter.addEventListener('lostpointercapture', () => {
+    splitDrag = null;
+    sidebar.classList.remove('resizing');
+    saveListPercent();
+  });
+  splitter.addEventListener('keydown', ev => {
+    const positions = {ArrowUp:listPercent - 5, ArrowDown:listPercent + 5, Home:15, End:70};
+    if (!Object.hasOwn(positions, ev.key)) return;
+    ev.preventDefault();
+    setListPercent(positions[ev.key]);
+    saveListPercent();
+  });
 
   function frameKey(f) { return String(f); }
   function editFor(f) {
@@ -196,77 +339,391 @@
     return {need, got, current, done: current >= f.expected};
   }
 
+
+  const decisions = new Set(['confirmed', 'corrected', 'rejected']);
+  const decisionModes = [['pending','待核'], ['confirmed','确认观察'],
+      ['corrected','确认需修正'], ['rejected','排除疑点'], ['unresolved','原图仍不确定']];
+  const kindNames = {
+    miss:'疑似漏检', false_positive:'疑似误检', triangle_false_positive:'三角误检',
+    boundary_false_positive:'边界误检', link_gap:'断链复核', id_switch:'串号复核',
+    id_swap:'串号复核', id_conflict:'串号复核', detector_disagreement:'检测分歧',
+    size:'粒径复核', boundary_calibration:'边界标定', coverage:'帧覆盖复核', size_class:'粒径复核', orientation:'朝向复核', active_anchor:'活性身份'
+  };
+  function kindName(e) { return kindNames[e.kind] || e.title || e.kind; }
+
+  function collectReviewItems(frames) {
+    const byEvent = new Map();
+    const byFrame = new Map(frames.map((frame, index) => [frame.frame, index]));
+    const items = [];
+    frames.forEach((frame, index) => {
+      const events = frame.review_events || [];
+      if (!events.length) items.push({id:null, indices:[index]});
+      for (const e of events) {
+        if (!byEvent.has(e.id)) {
+          const item = {id:e.id, event:e, indices:[]};
+          byEvent.set(e.id, item);
+          items.push(item);
+        }
+        const group = byEvent.get(e.id).indices;
+        if (group.at(-1) !== index) group.push(index);
+      }
+    });
+    for (const {event, indices} of items) {
+      if (!event) continue;
+      const focus = indices.find(i => event.focus_frames?.includes(frames[i].frame)) ?? indices[0];
+      const reference = byFrame.get(frames[focus].frame - 1);
+      const item = byEvent.get(event.id);
+      item.focusIndex = focus;
+      item.referenceIndex = reference;
+      item.startIndex = reference ?? focus;
+      if (reference != null && !indices.includes(reference)) {
+        indices.push(reference);
+        indices.sort((a, b) => a - b);
+      }
+    }
+    return items;
+  }
+
   function buildFrameList() {
     const list = $('frameList');
-    list.innerHTML = '';
-    state.queue.frames.forEach((f, i) => {
-      const li = document.createElement('li');
-      li.dataset.index = String(i);
-      li.innerHTML = `<span>frame ${f.frame}</span><span class="delta"></span>`;
-      li.addEventListener('click', () => selectFrame(i));
-      list.appendChild(li);
+    list.replaceChildren();
+    state.reviewItems.forEach((item) => {
+      const li = document.createElement('li'), button = document.createElement('button');
+      const name = document.createElement('span'), status = document.createElement('span');
+      status.className = 'delta';
+      const frames = item.indices.map(i => state.queue.frames[i].frame);
+      name.textContent = (item.event ? kindName(item.event) + ' · ' : '帧 ') +
+        (frames.length > 1 ? frames[0] + '–' + frames.at(-1) : frames[0]);
+      button.append(name, status);
+      button.title = item.id || name.textContent;
+      button.type = 'button';
+      button.addEventListener('click', () => selectReview(item));
+      li.append(button);
+      list.append(li);
     });
     refreshProgress();
   }
 
   function refreshProgress() {
     if (!state.queue) return;
-    let need = 0, got = 0, done = 0;
+    let need = 0, got = 0, done = 0, reviewed = 0;
+    for (const frame of state.queue.frames) {
+      const p = progressFor(frame); need += p.need; got += p.got; done += Number(p.done);
+    }
     const items = $('frameList').children;
-    state.queue.frames.forEach((f, i) => {
-      const p = progressFor(f);
-      need += p.need; got += p.got; if (p.done) done++;
-      const cell = items[i] && items[i].querySelector('.delta');
+    state.reviewItems.forEach((item, i) => {
+      const cell = items[i]?.querySelector('.delta');
       if (!cell) return;
-      cell.classList.toggle('done', p.done);
-      cell.classList.toggle('partial', !p.done && p.got > 0);
-      cell.textContent = p.done ? '✓' : (p.got > 0 ? `${p.got}/${p.need}` : `缺 ${p.need}`);
+      const selected = item === state.activeReview;
+      items[i].classList.toggle('active', selected);
+      items[i].firstChild.setAttribute('aria-current', String(selected));
+      const p = progressFor(state.queue.frames[item.indices[0]]);
+      const status = item.event ? (state.eventDecisions.get(item.id)?.state || item.event.state) : null;
+      const concluded = status !== null && decisions.has(status);
+      reviewed += Number(concluded);
+      cell.classList.toggle('done', item.event ? concluded : p.done);
+      cell.classList.toggle('partial', item.event ? status === 'unresolved' : !p.done && p.got > 0);
+      cell.textContent = item.event ? (decisionModes.find(([key]) => key === status)?.[1] || '待核') :
+        p.done ? '✓' : (p.got > 0 ? p.got + '/' + p.need : '缺 ' + p.need);
     });
-    $('progress').textContent =
-      `缺 ${need} · 已补 ${got} · 剩 ${need - got} · 完成 ${done}/${state.queue.frames.length} 帧`;
+    $('progress').textContent = '事件已裁决 ' + reviewed + '/' + state.reviewItems.filter(item => item.event).length +
+      ' · 计数达标 ' + done + '/' + state.queue.frames.length + ' 帧 · 待补 ' + (need - got);
   }
 
-  function selectFrame(i) {
+  function selectReview(item, autoLocate = true) {
+    const index = item.startIndex ?? item.indices[0];
+    let view = null;
+    if (autoLocate && item.event) {
+      const focus = state.queue.frames[item.focusIndex];
+      const track = focus.review_tracks?.[item.id];
+      const target = focus.review_targets?.[item.id]?.[0];
+      const node = track?.nodes?.find(n => n.row === target?.row) || (!target ? track?.nodes?.[0] : null);
+      const predecessor = node?.predecessor;
+      const point = predecessor?.frame === state.queue.frames[index].frame
+        ? predecessor.xy_px : (target || node || focus.hints?.[0])?.xy_px;
+      view = {point};
+    }
+    selectFrame(index, item, view);
+  }
+
+  function revealActiveItem(index) {
+    const row = $('frameList').children[index];
+    if (!row) return;
+    const visible = listPane.getBoundingClientRect();
+    const active = row.getBoundingClientRect();
+    if (active.top < visible.top) listPane.scrollTop += active.top - visible.top;
+    else if (active.bottom > visible.bottom) listPane.scrollTop += active.bottom - visible.bottom;
+  }
+
+  function selectFrame(i, item = state.activeReview, eventView) {
     if (!state.queue || i < 0 || i >= state.queue.frames.length) return;
+    if (eventView !== undefined) state.eventView = eventView;
+    else if (item !== state.activeReview) state.eventView = null;
+    if (i !== state.frameIndex || item !== state.activeReview) state.targetIndex = 0;
+    if (i !== state.frameIndex) {
+      state.image = null;
+      state.hintHitboxes = [];
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
     state.frameIndex = i;
+    const previous = state.activeReview;
+    state.activeReview = item?.indices.includes(i) ? item : state.reviewItems.find(x => x.indices.includes(i));
+    const stats = $('stats');
+    stats.textContent = stats.dataset.original || '';
+    renderReviewEvents();
+    refreshProgress();
+    const eventIndex = state.reviewItems.indexOf(state.activeReview);
+    if (previous && state.activeReview !== previous) revealActiveItem(eventIndex);
+    $('prevEventBtn').disabled = eventIndex <= 0;
+    $('nextEventBtn').disabled = eventIndex < 0 || eventIndex >= state.reviewItems.length - 1;
     state.hoverHint = -1;
-    [...$('frameList').children].forEach((li, j) => li.classList.toggle('active', j === i));
-    $('prevBtn').disabled = i === 0;
-    $('nextBtn').disabled = i === state.queue.frames.length - 1;
+    $('prevBtn').disabled = adjacentFrame(-1) == null;
+    $('nextBtn').disabled = adjacentFrame(1) == null;
     draw();
     updateStatus();
   }
 
+  function adjacentFrame(step) {
+    const indices = state.activeReview?.event ? state.activeReview.indices : null;
+    if (indices) return indices[indices.indexOf(state.frameIndex) + step];
+    const index = state.frameIndex + step;
+    return index >= 0 && index < state.queue.frames.length ? index : undefined;
+  }
+
+  function moveFrame(step) {
+    const index = adjacentFrame(step);
+    if (index != null) selectFrame(index);
+  }
+
+  function moveReview(step) {
+    const item = state.reviewItems[state.reviewItems.indexOf(state.activeReview) + step];
+    if (item) selectReview(item);
+  }
+
+  function trackAt(frame = currentFrame()) {
+    return frame?.review_tracks?.[state.activeReview?.id];
+  }
+
+  function targetsAt(frame = currentFrame()) {
+    return frame?.review_targets?.[state.activeReview?.id] || [];
+  }
+
+  function renderReviewEvents() {
+    const bar = $('reviewEventBar');
+    const detail = $('reviewDetails');
+    const decisionPanel = $('reviewDecision');
+    const item = state.activeReview, e = item?.event;
+    $('reviewToolbar').hidden = !item;
+    bar.hidden = splitter.hidden = decisionPanel.hidden = !e;
+    if (!e) return;
+    const head = document.createElement('strong');
+    head.textContent = kindName(e) + ' · ' + e.id;
+    const nav = document.createElement('div');
+    nav.className = 'row reviewFrames';
+    const tracks = item.indices.map(i => trackAt(state.queue.frames[i]));
+    const trajectory = e.track_review ?? (tracks.some(Boolean) || e.kind === 'link_gap' || e.kind === 'id_switch' ||
+      e.kind === 'id_swap' || e.kind === 'id_conflict' ||
+      (e.kind === 'detector_disagreement' && item.indices.length > 1));
+    const available = tracks.some(t => t?.available);
+    item.indices.forEach(i => {
+      const frame = state.queue.frames[i], track = trackAt(frame);
+      const button = document.createElement('button');
+      button.type = 'button';
+      const ids = track?.nodes?.slice(0,3).map(n => n.segment_id) || [];
+      const role = i === item.referenceIndex ? ' · 参照' : e.focus_frames?.includes(frame.frame) ? ' · 疑点' : '';
+      button.textContent = '帧 ' + frame.frame + role +
+        (ids.length ? ' · ID ' + ids.join('/') + (track.nodes.length > ids.length ? '…' : '') : '');
+      button.classList.toggle('active', i === state.frameIndex);
+      button.onclick = () => selectFrame(i, item);
+      nav.append(button);
+    });
+    const evidence = document.createElement('div');
+    evidence.className = 'muted evidence';
+    const nodes = trackAt()?.nodes || [];
+    const edgeText = nodes.map(n => n.predecessor
+      ? '程序关联：帧 ' + n.predecessor.frame + '／ID ' + n.predecessor.segment_id + ' → 帧 ' + n.frame + '／ID ' + n.segment_id
+        + (n.frame > n.predecessor.frame + 1 ? '（跨过中间帧）' : '')
+      : (n.missing_predecessor_in_window ? '帧 ' + n.frame + '／ID ' + n.segment_id + '：窗口内未导出可验证的前驱' : ''));
+    const frameEvidence = currentFrame()?.review_frame_evidence?.[e.id] || [];
+    evidence.textContent = [...frameEvidence, ...edgeText.filter(Boolean), ...(e.evidence || [])].join('　');
+    const warning = document.createElement('div');
+    warning.className = 'warning';
+    warning.textContent = trajectory && !available
+      ? (e.track_note || '此包未提供可定位的程序连轨证据。不要用绿圈或相同 ID 代替验证；请先留待核。')
+      : trajectory && !nodes.length ? '本帧没有导出的目标观测；请查看相邻帧的程序关联。' : '';
+    const choices = document.createElement('div');
+    choices.className = 'reviewChoices';
+    choices.setAttribute('role', 'group');
+    choices.setAttribute('aria-label', e.id + ' 裁决');
+    const decision = state.eventDecisions.get(e.id);
+    const priorState = decision?.state || e.state || 'pending';
+    let chosen = priorState;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = '写明正确粒径、方向、ID 或原图判断依据';
+    input.setAttribute('aria-label', e.id + ' 说明');
+    input.value = decision?.decision || e.decision || '';
+    const write = () => {
+      state.eventDecisions.set(e.id, {id:e.id, state:chosen, decision:input.value});
+      refreshProgress();
+      scheduleSave();
+    };
+    input.addEventListener('input', write);
+    const compactLabels = {rejected:'排除疑点', confirmed:'观察', corrected:'修正', unresolved:'存疑', pending:'待核'};
+    for (const value of Object.keys(compactLabels)) {
+      const text = decisionModes.find(([key]) => key === value)[1];
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.decision = value;
+      const label = document.createElement('span');
+      label.className = 'wideLabel';
+      label.textContent = value === 'corrected' ? '需修正' : value === 'unresolved' ? '不确定' : text;
+      const compact = document.createElement('span');
+      compact.className = 'compactLabel';
+      compact.textContent = compactLabels[value];
+      button.append(label, compact);
+      button.setAttribute('aria-label', text);
+      button.title = text;
+      button.disabled = trajectory && !available && decisions.has(value) && value !== priorState;
+      button.onclick = () => {
+        chosen = value;
+        paintDecision();
+        write();
+      };
+      choices.append(button);
+    }
+    function paintDecision() {
+      for (const button of choices.children) {
+        const selected = button.dataset.decision === chosen;
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+      }
+    }
+    paintDecision();
+    const locate = document.createElement('button');
+    locate.type = 'button'; locate.textContent = '定位疑点';
+    const targets = targetsAt();
+    locate.disabled = !nodes.length && !targets.length;
+    const locateTarget = () => {
+      const point = targets[state.targetIndex] || targets[0] || nodes[0];
+      if (state.image && point) {
+        state.view.scale = Math.max(state.view.scale, 0.9);
+        centreOn(...point.xy_px);
+      }
+    };
+    locate.onclick = locateTarget;
+    const targetPicker = document.createElement('select');
+    targetPicker.setAttribute('aria-label', '疑点颗粒');
+    targetPicker.hidden = !targets.length;
+    for (const [i, point] of targets.entries()) {
+      const where = point.rgb_xy ? ' · RGB (' + point.rgb_xy.map(v => v.toFixed(1)).join(', ') + ')' :
+        ' · ID ' + point.segment_id + ' (' + point.xy_px.map(v => v.toFixed(1)).join(', ') + ')';
+      const option = new Option(point.label + where, String(i));
+      option.title = option.text;
+      targetPicker.add(option);
+    }
+    targetPicker.value = String(state.targetIndex);
+    targetPicker.onchange = () => { state.targetIndex = Number(targetPicker.value); locateTarget(); };
+    const reference = document.createElement('button');
+    reference.type = 'button';
+    const refImage = state.files.get(e.reference_image);
+    reference.hidden = !e.reference_image;
+    reference.disabled = !refImage;
+    reference.textContent = '查看 RGB 原图';
+    reference.onclick = () => {
+      const refUrl = typeof refImage === 'string' ? refImage : URL.createObjectURL(refImage);
+      window.open(refUrl, '_blank', 'noopener');
+      if (typeof refImage !== 'string') setTimeout(() => URL.revokeObjectURL(refUrl), 60000);
+    };
+    const eventActions = document.createElement('div');
+    eventActions.className = 'row';
+    eventActions.append(locate, reference);
+    const detailScroll = detail.dataset.event === e.id ? detail.scrollTop : 0;
+    detail.replaceChildren(head, eventActions, targetPicker, nav, evidence, warning);
+    detail.dataset.event = e.id;
+    detail.scrollTop = detailScroll;
+    decisionPanel.replaceChildren(choices, input);
+    const activeFrame = nav.querySelector('button.active');
+    if (activeFrame) {
+      const viewport = nav.getBoundingClientRect();
+      const current = activeFrame.getBoundingClientRect();
+      if (current.top < viewport.top) nav.scrollTop += current.top - viewport.top;
+      else if (current.bottom > viewport.bottom) nav.scrollTop += current.bottom - viewport.bottom;
+    }
+  }
+
+  function drawTrajectory(f, k, qshape) {
+    const track = trackAt(f);
+    if (!track?.available) return;
+    const inside = (p) => p?.length === 2 && p.every(Number.isFinite) &&
+      p[0] >= 0 && p[0] < qshape[1] && p[1] >= 0 && p[1] < qshape[0];
+    ctx.save();
+    for (const node of track.nodes) {
+      const p = node.xy_px;
+      if (!inside(p)) continue;
+      const r = Number(state.queue.median_radius_px) || 36;
+      const prev = node.predecessor?.xy_px;
+      ctx.lineWidth = 2.5 * k;
+      ctx.strokeStyle = '#39d5ff';
+      if (inside(prev)) {
+        ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(p[0], p[1]); ctx.stroke();
+        ctx.fillStyle = '#39d5ff';
+        ctx.fillRect(prev[0] - 2*k, prev[1] - 2*k, 4*k, 4*k);
+      }
+      ctx.beginPath(); ctx.arc(p[0], p[1], r + 4*k, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#e8eef5'; ctx.font = '600 ' + (13*k) + 'px system-ui';
+      ctx.strokeStyle = '#11161d'; ctx.lineWidth = 3*k;
+      ctx.strokeText('ID ' + node.segment_id, p[0] + r + 5*k, p[1]);
+      ctx.fillText('ID ' + node.segment_id, p[0] + r + 5*k, p[1]);
+    }
+    ctx.restore();
+  }
+
   function imageForFrame(f, token) {
     const name = (f.image || '').split('/').pop();
-    const file = state.files.get(name) || state.files.get(f.image);
-    if (!file) {
+    const source = state.files.get(f.image);
+    if (!source) {
       setLoad('缺少 frame ' + f.frame + ' 的图片；请选择 review/frames 文件夹', true);
       return;
     }
-    const cached = state.images.get(name);
+    const cached = state.images.get(f.image);
     if (cached) {
+      state.images.delete(f.image);
+      state.images.set(f.image, cached);
       if (token === state.imageToken && !state.loadNote) setLoad('已载入 ' + name);
       drawWithImage(cached);
       return;
     }
-    const url = URL.createObjectURL(file);
+    const objectUrl = typeof source !== 'string';
+    const url = objectUrl ? URL.createObjectURL(source) : source;
     const img = new Image();
     img.onload = () => {
-      URL.revokeObjectURL(url);
-      state.images.set(name, img);
+      if (objectUrl) URL.revokeObjectURL(url);
       if (token === state.imageToken) {
-        if (!state.loadNote) setLoad('已载入 ' + name);
+        state.images.set(f.image, img);
+        if (state.images.size > 16) state.images.delete(state.images.keys().next().value);
+        setLoad(state.loadNote || '已载入 ' + name, state.activePackage.missing > 0);
         drawWithImage(img);
       }
     };
-    img.onerror = () => setLoad('无法读取图片：' + name, true);
+    img.onerror = () => {
+      if (objectUrl) URL.revokeObjectURL(url);
+      if (token === state.imageToken) setLoad('无法读取图片：' + name, true);
+    };
     img.src = url;
   }
 
   function drawWithImage(img) {
     state.image = img;
-    if (!state.viewed && img.naturalWidth) {
+    const eventView = state.eventView;
+    state.eventView = null;
+    if (eventView?.point && img.naturalWidth) {
+      state.viewed = true;
+      state.fitScale = fitScaleFor(img);
+      state.view.scale = Math.max(0.9, state.fitScale);
+      centreOn(...eventView.point);
+    } else if ((eventView || !state.viewed) && img.naturalWidth) {
       state.viewed = true;
       fitView();
     } else {
@@ -322,6 +779,11 @@
     ctx.setTransform(dpr * v.scale * sx, 0, 0, dpr * v.scale * sy, dpr * v.x, dpr * v.y);
     ctx.imageSmoothingEnabled = v.scale < 2;
     ctx.drawImage(img, 0, 0, qshape[1], qshape[0]);
+    if (state.rawOnly) {
+      state.hintHitboxes = [];
+      $('zoomLabel').textContent = Math.round(v.scale * 100) + '%';
+      return;
+    }
     const k = 1 / v.scale;
     // Below ~30 % the 516 rings overlap into a thick green mesh; show dots instead.
     const rings = v.scale >= 0.3;
@@ -367,6 +829,16 @@
       ctx.fillStyle = '#d78cff'; ctx.font = `${11 * k}px system-ui`;
       ctx.fillText('manual', p[0] + r + 4 * k, p[1] - 3 * k);
     });
+    drawTrajectory(f, k, qshape);
+    const target = targetsAt(f)[state.targetIndex];
+    if (target) {
+      const [x, y] = target.xy_px;
+      ctx.strokeStyle = '#39d5ff';
+      ctx.lineWidth = 2.5 * k;
+      ctx.beginPath();
+      ctx.arc(x, y, (Number(state.queue.median_radius_px) || 36) + 7 * k, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (state.showHints && f.hints && f.hints.length) drawHints(f, dpr, sx, sy);
     $('zoomLabel').textContent = Math.round(state.view.scale * 100) + '%';
@@ -479,9 +951,10 @@
     if (!f) { $('status').textContent = ''; return; }
     const ed = editFor(f.frame);
     const current = (f.detections || []).length - ed.removed.size + ed.added.length;
-    const p = progressFor(f);
-    const tail = p.done ? '  ✓ 已补齐' : `  还缺 ${p.need - p.got}`;
-    $('status').textContent = `auto ${f.count} → current ${current}  (add ${ed.added.length}, remove ${ed.removed.size})${tail}`;
+    const difference = current - f.expected;
+    const tail = difference === 0 ? '计数达标' : difference > 0 ? '超参考 ' + difference : '低于参考 ' + (-difference);
+    const reference = state.activeReview?.referenceIndex === state.frameIndex ? '（参照）' : '';
+    $('status').textContent = `帧 ${f.frame}${reference} · 自动 ${f.count} → 当前 ${current} · 加 ${ed.added.length} / 删 ${ed.removed.size} · ${tail}`;
     refreshProgress();
     scheduleSave();
   }
@@ -523,8 +996,11 @@
         return;
       }
     }
+    if (state.mode === 'inspect' || state.rawOnly) return;
     const ed = editFor(f.frame);
     const p = canvasPoint(ev);
+    const shape = f.image_shape || [state.image?.naturalHeight, state.image?.naturalWidth];
+    if (!p || !state.image || p[0] < 0 || p[1] < 0 || p[0] >= shape[1] || p[1] >= shape[0]) return;
     if (state.mode === 'add') {
       const [near, dist] = nearestDetection(ed, p);
       const r0 = Number(state.queue.median_radius_px) || 36;
@@ -573,8 +1049,17 @@
     }
   });
 
+  $('inspectBtn').onclick = () => setMode('inspect');
+  $('rawBtn').onclick = () => {
+    state.rawOnly = !state.rawOnly;
+    $('rawBtn').setAttribute('aria-pressed', String(state.rawOnly));
+    $('rawBtn').classList.toggle('active', state.rawOnly);
+    render();
+  };
+
   function setMode(mode) {
     state.mode = mode;
+    $('inspectBtn').classList.toggle('active', mode === 'inspect');
     $('addBtn').classList.toggle('active', mode === 'add');
     $('removeBtn').classList.toggle('active', mode === 'remove');
     $('cursorDot').style.background = mode === 'add' ? 'var(--cyan)' : 'var(--red)';
@@ -678,119 +1163,324 @@
   };
   $('removeBtn').onclick = () => setMode('remove');
   $('undoBtn').onclick = undo;
-  $('prevBtn').onclick = () => selectFrame(state.frameIndex - 1);
-  $('nextBtn').onclick = () => selectFrame(state.frameIndex + 1);
+  $('prevBtn').onclick = () => moveFrame(-1);
+  $('nextBtn').onclick = () => moveFrame(1);
+  $('prevEventBtn').onclick = () => moveReview(-1);
+  $('nextEventBtn').onclick = () => moveReview(1);
   window.addEventListener('keydown', (ev) => {
-    if (!state.queue) return;
-    if (ev.key === 'ArrowLeft') selectFrame(state.frameIndex - 1);
-    if (ev.key === 'ArrowRight') selectFrame(state.frameIndex + 1);
+    if (!state.queue || ev.target.closest?.('input, select, textarea')) return;
+    if (ev.key === 'ArrowLeft') moveFrame(-1);
+    if (ev.key === 'ArrowRight') moveFrame(1);
     if (ev.key === '+' || ev.key === '=') zoomCentre(1.25);
     if (ev.key === '-' || ev.key === '_') zoomCentre(0.8);
     if (ev.key === '0') fitView();
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); undo(); }
   });
 
-  $('folderInput').addEventListener('change', async () => {
-    const entries = [...$('folderInput').files]
-      .map((f) => ({path: f.webkitRelativePath || f.name, file: f}));
+
+  async function loadFolderEntries(entries) {
     if (!entries.length) return;
-    if (entries.some((e) => /\.json$/i.test(e.path))) {
-      try { await ingestEntries(entries); }
-      catch (err) { setLoad('目录读取失败：' + err.message, true); }
-      return;
-    }
-    state.files.clear();
-    for (const e of entries) state.files.set(e.path.split('/').pop(), e.file);
-    setLoad(`${state.files.size} 张帧图已载入`);
+    if (entries.some(e => /\.json$/i.test(e.path))) return ingestEntries(entries);
+    if (!state.queue || state.packages.length > 1) throw new Error('请选择包含队列的复核目录');
+    state.activePackage.files = state.files = imagesFor(state.queue, entries);
+    state.images.clear();
+    state.image = null;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    showLoadedPackage();
     draw();
+  }
+
+  $('folderInput').addEventListener('change', async () => {
+    const input = $('folderInput');
+    const entries = [...input.files].map(f => ({path:f.webkitRelativePath || f.name, file:f}));
+    input.value = '';
+    try { await loadFolderEntries(entries); }
+    catch (err) { setLoad('目录读取失败：' + err.message, true); }
   });
 
-  function applyQueue(q) {
-    if (!q || q.schema !== 'review-queue/v1') throw new Error('schema 不是 review-queue/v1');
+  function validateQueue(q) {
+    if (q?.schema !== 'review-queue/v1' || !Array.isArray(q.frames) || !q.frames.length || !q.count_stats) {
+      throw new Error('队列格式不正确或没有复核帧');
+    }
+    return q;
+  }
+
+  function applyQueue(q, snapshot) {
     state.queue = q;
-    state.edits.clear();
-    state.history = [];
+    state.edits = snapshot?.edits || new Map();
+    state.eventDecisions = snapshot?.decisions || new Map();
+    state.history = snapshot?.history || [];
     state.frameIndex = 0;
+    state.targetIndex = 0;
+    state.activeReview = null;
+    state.eventView = null;
+    listPane.scrollTop = 0;
+    state.reviewItems = collectReviewItems(q.frames);
     state.image = null;
     state.viewed = false;
-    $('undoBtn').disabled = true;
+    state.hintHitboxes = [];
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    setMode('inspect');
+    $('undoBtn').disabled = !state.history.length;
     $('saveBtn').disabled = false;
     $('importBtn').disabled = false;
     buildFrameList();
-    $('stats').textContent = `${q.case} · ${q.frames.length}/${q.count_stats.n_frames} 帧 · 期望 ${q.expected_count} · 中位半径 ${q.median_radius_px?.toFixed?.(2) ?? q.median_radius_px} px`;
-    selectFrame(0);
+    const stats = $('stats');
+    stats.dataset.original = stats.textContent = q.case + ' · ' + q.frames.length + '/' + q.count_stats.n_frames +
+      ' 帧 · 期望 ' + q.expected_count + ' · 中位半径 ' + (q.median_radius_px?.toFixed?.(2) ?? q.median_radius_px) + ' px';
+    if (snapshot) selectFrame(snapshot.frameIndex, state.reviewItems.find(item => item.id === snapshot.eventId));
+    else selectReview(state.reviewItems[0], false);
   }
 
-  // Files from a directory picker or a drop: [{path, file}]. The queue JSON and
-  // the frames it references are picked out by name, so one gesture loads both.
+  const leaf = path => path.split('/').pop();
+  const folderOf = path => path.slice(0, path.length - leaf(path).length);
+  const safeRelativePath = path => typeof path === 'string' && path.split('/').every(part =>
+    part && part !== '.' && part !== '..' && !/[\\:\0]/.test(part));
+
+  function batchFolders(manifest) {
+    const dirs = manifest?.packages;
+    if (manifest?.schema !== 'review-batch/v1' || !Array.isArray(dirs) || !dirs.length ||
+        !dirs.every(safeRelativePath) || new Set(dirs).size !== dirs.length) {
+      throw new Error('批次清单包含无效或重复的子目录');
+    }
+    return dirs;
+  }
+
+  function imagePaths(queue) {
+    return [...queue.frames.map(f => f.image), ...(queue.reference_images || [])].filter(safeRelativePath);
+  }
+
+  function imagesFor(queue, entries) {
+    const byPath = new Map(entries.map(e => [e.path, e.file]));
+    const byName = new Map();
+    for (const {path, file} of entries) {
+      const name = leaf(path);
+      byName.set(name, byName.has(name) ? null : file);
+    }
+    const files = new Map();
+    for (const path of imagePaths(queue)) {
+      const file = byPath.get(path) || byName.get(leaf(path));
+      if (file) files.set(path, file);
+    }
+    return files;
+  }
+
+  function showLoadedPackage() {
+    const pkg = state.activePackage;
+    pkg.missing = state.queue.frames.filter(f => !state.files.has(f.image)).length;
+    state.loadNote = (state.packages.length > 1 ? state.queue.case + ' · ' : '') +
+      (state.queue.frames.length - pkg.missing) + (pkg.queueUrl ? ' 张帧图可按需读取' : ' 张帧图已载入') +
+      (pkg.missing ? '，缺 ' + pkg.missing + ' 张' : '');
+    setLoad(state.loadNote, pkg.missing > 0);
+    setSaveState(pkg.saveNote || (pkg.queueUrl ? '链接模式 · 裁决暂存于浏览器，可导出' : ''), pkg.saveWarn);
+  }
+
+  function makePackage(queueEntry, entries) {
+    const prefix = folderOf(queueEntry.path);
+    return {
+      queueEntry, label:leaf(prefix.replace(/\/$/, '')) || leaf(queueEntry.path),
+      entries:entries.filter(e => e.path.startsWith(prefix)).map(e => ({...e, path:e.path.slice(prefix.length)})),
+      dirHandle:queueEntry.dirHandle || null, diskText:null, writeChain:Promise.resolve(), lastSavedKey:null,
+    };
+  }
+
+  function packageFromUrl(queueUrl) {
+    const label = decodeURIComponent(leaf(folderOf(queueUrl.pathname).slice(0, -1)));
+    return {queueUrl, label, diskText:null, writeChain:Promise.resolve(), lastSavedKey:null};
+  }
+
+  function urlBelow(path, base) {
+    if (!safeRelativePath(path)) throw new Error('复核文件的相对路径无效');
+    return new URL(path.split('/').map(encodeURIComponent).join('/'), base);
+  }
+
+  async function readReviewFile(url, optional = false) {
+    const response = await fetch(url, {mode:'same-origin', redirect:'error', cache:'no-store'});
+    if (optional && response.status === 404) return null;
+    if (!response.ok) throw new Error(decodeURIComponent(leaf(url.pathname)) + '（HTTP ' + response.status + '）');
+    return response.text();
+  }
+
+  async function preparePackage(pkg) {
+    if (pkg.queue) return;
+    const queueText = pkg.queueUrl ? await readReviewFile(pkg.queueUrl) : await pkg.queueEntry.file.text();
+    const q = validateQueue(JSON.parse(queueText));
+    if (pkg.queueUrl) {
+      pkg.diskText = await readReviewFile(new URL('review_actions.json', pkg.queueUrl), true);
+      pkg.files = new Map(imagePaths(q).map(path => [path, urlBelow(path, pkg.queueUrl).href]));
+    } else {
+      const action = pkg.entries.find(e => e.path === 'review_actions.json');
+      if (action) pkg.diskText = await action.file.text();
+      pkg.files = imagesFor(q, pkg.entries);
+    }
+    let disk, cached;
+    if (pkg.diskText != null) {
+      try { const log = JSON.parse(pkg.diskText); if (matchesQueue(log, q)) disk = log; } catch {}
+      if (!disk) {
+        pkg.dirHandle = null;
+        pkg.saveNote = '目录里的动作属于其他版本，请另存当前组的动作';
+        pkg.saveWarn = true;
+      }
+    }
+    try {
+      const text = localStorage.getItem(actionsStorageKey(q)) || localStorage.getItem('vibrotrack:actions:' + q.case);
+      if (text) { const log = JSON.parse(text); if (matchesQueue(log, q)) cached = log; }
+    } catch {}
+    pkg.log = cached && (!disk || Date.parse(cached.created_at) > Date.parse(disk.created_at)) ? cached : disk;
+    pkg.queue = q;
+  }
+
+  function activatePackage(pkg) {
+    const previous = state.activePackage;
+    clearTimeout(saveTimer);
+    if (previous) {
+      void flushSave();
+      previous.snapshot = {edits:state.edits, decisions:state.eventDecisions, history:state.history,
+                           frameIndex:state.frameIndex, eventId:state.activeReview?.id};
+    }
+    state.activePackage = pkg;
+    state.files = pkg.files;
+    state.images.clear();
+    state.loadNote = '';
+    ++state.imageToken;
+    applyQueue(pkg.queue, pkg.snapshot);
+    if (!pkg.snapshot) {
+      if (pkg.log) {
+        importActions(pkg.log);
+        if (!pkg.saveNote) pkg.saveNote = '已恢复此组裁决和动作';
+      }
+      pkg.lastSavedKey = actionsKey();
+    }
+    $('batchName').textContent = pkg.label;
+    for (const [index, choice] of [...batchMenu.children].entries()) {
+      choice.setAttribute('aria-current', String(state.packages[index] === pkg));
+    }
+    showLoadedPackage();
+  }
+
+  const batchControl = $('batchControl');
+  const batchButton = $('batchSelect');
+  const batchMenu = $('batchMenu');
+  function showBatchMenu(open) {
+    batchMenu.hidden = !open;
+    batchButton.setAttribute('aria-expanded', String(open));
+  }
+  batchButton.onclick = () => showBatchMenu(batchMenu.hidden);
+  document.addEventListener('pointerdown', ev => {
+    if (!batchMenu.hidden && !batchControl.contains(ev.target)) showBatchMenu(false);
+  });
+  batchControl.addEventListener('focusout', ev => {
+    if (!batchMenu.hidden && ev.relatedTarget && !batchControl.contains(ev.relatedTarget)) showBatchMenu(false);
+  });
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape' || batchMenu.hidden) return;
+    showBatchMenu(false);
+    batchButton.focus({preventScroll:true});
+  });
+
+  let loadingPackages = false;
+  async function pickPackages(load) {
+    if (loadingPackages) return;
+    loadingPackages = true;
+    showBatchMenu(false);
+    batchButton.disabled = true;
+    $('saveBatchBtn').disabled = true;
+    try { await load(); }
+    finally {
+      loadingPackages = false;
+      batchButton.disabled = false;
+      $('saveBatchBtn').disabled = state.packages.length < 2;
+    }
+  }
+
+  async function installPackages(packages) {
+    clearTimeout(saveTimer);
+    void flushSave();
+    await preparePackage(packages[0]);
+    state.packages = packages;
+    batchMenu.replaceChildren(...packages.map(pkg => {
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.textContent = pkg.label;
+      choice.onclick = () => chooseBatchPackage(pkg);
+      return choice;
+    }));
+    batchControl.hidden = packages.length < 2;
+    $('saveBatchBtn').hidden = packages.length < 2;
+    activatePackage(packages[0]);
+  }
+
+  async function loadFromQuery() {
+    const params = new URLSearchParams(location.search);
+    const batch = params.getAll('batch');
+    const queue = params.getAll('queue');
+    if (!batch.length && !queue.length) return;
+    try {
+      const target = (batch[0] ?? queue[0]).trim();
+      if (batch.length + queue.length !== 1 || !target) throw new Error('请指定一个 batch 或 queue');
+      const url = new URL(target, location.href);
+      if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.origin !== location.origin ||
+          !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+        throw new Error('请选择同一个本地服务上的复核清单');
+      }
+      setLoad('正在从链接读取复核包…');
+      await pickPackages(async () => {
+        const urls = batch.length
+          ? batchFolders(JSON.parse(await readReviewFile(url))).map(dir => urlBelow(dir + '/review_queue.json', url))
+          : [url];
+        await installPackages(urls.map(packageFromUrl));
+      });
+    } catch (err) {
+      setLoad('链接加载失败：' + err.message + '。也可以手动打开 review 目录。', true);
+    }
+  }
+
   async function ingestEntries(entries) {
-    const jsons = entries.filter((e) => /\.json$/i.test(e.path));
-    jsons.sort((a, b) => Number(/review_queue\.json$/i.test(b.path)) - Number(/review_queue\.json$/i.test(a.path)));
-    let queue = null, badSchema = null;
-    for (const e of jsons) {
-      try {
-        const q = JSON.parse(await e.file.text());
-        if (q.schema === 'review-queue/v1') { queue = q; break; }
-        badSchema = badSchema || e.path.split('/').pop();
-      } catch (err) { /* not the queue, keep looking */ }
-    }
-    if (!queue) {
-      const images = entries.filter((e) => /\.(png|jpe?g|tiff?)$/i.test(e.path)).length;
-      const dirs = [...new Set(entries.map((e) => e.path.split('/').slice(0, -1).join('/')))];
-      let msg = `没有找到 review-queue/v1 的 JSON：收到 ${entries.length} 个文件`;
-      if (images) msg += `，其中 ${images} 张图片`;
-      if (dirs.length && dirs[0]) msg += `，目录 ${dirs.slice(0, 3).join('、')}`;
-      if (badSchema) msg += `；${badSchema} 不是 review-queue/v1`;
-      msg += '。请拖入包含 review_queue.json 和 frames 的 review 目录（上一级，不是 frames 本身）';
-      throw new Error(msg);
-    }
-    const need = new Set(queue.frames
-      .map((f) => (f.image || '').split('/').pop())
-      .filter(Boolean));
-    state.files.clear();
-    for (const e of entries) {
-      const base = e.path.split('/').pop();
-      if (need.has(base)) state.files.set(base, e.file);
-    }
-    applyQueue(queue);
-    const log = await findActionsLog(entries, queue);
-    let restored = 0;
-    if (log) {
-      try {
-        restored = importActions(log).n;
-        lastSavedKey = actionsKey();
-      } catch (err) { restored = 0; }
-    }
-    const missing = need.size - state.files.size;
-    if (missing > 0) $('stats').textContent += ` · 缺 ${missing} 张帧图`;
-    let msg = missing ? `已载入 ${state.files.size} 张帧图，缺 ${missing} 张`
-                      : `${state.files.size} 张帧图已载入，可以开始点`;
-    if (restored) msg += ` · 已恢复 ${restored} 条历史动作`;
-    state.loadNote = msg;
-    setLoad(msg, missing > 0);
-    draw();
+    await pickPackages(async () => {
+      const manifests = entries.filter(e => leaf(e.path) === 'review_batch.json' && e.path.split('/').length <= 2);
+      let queues = entries.filter(e => leaf(e.path) === 'review_queue.json');
+      if (manifests.length > 1) throw new Error('请选择一个批次目录');
+      if (manifests.length) {
+        const entry = manifests[0];
+        const dirs = batchFolders(await entry.file.text().then(JSON.parse));
+        const byPath = new Map(queues.map(e => [e.path, e]));
+        queues = dirs.map(dir => byPath.get(folderOf(entry.path) + dir + '/review_queue.json'));
+        if (!queues.every(Boolean)) throw new Error('批次中的复核队列缺失');
+      }
+      if (queues.length) {
+        await installPackages(queues.map(e => makePackage(e, entries)));
+        return;
+      }
+      for (const e of entries.filter(e => /\.json$/i.test(e.path))) {
+        try { validateQueue(await e.file.text().then(JSON.parse)); }
+        catch { continue; }
+        await installPackages([makePackage(e, entries)]);
+        return;
+      }
+      throw new Error('请选择包含 review_queue.json 的复核目录或批次目录');
+    });
   }
 
-  // A review directory may already hold the action log from an earlier
-  // session; pick it up automatically when the same directory is opened again.
-  async function findActionsLog(entries, queue) {
-    const isJson = (path) => String(path).toLowerCase().endsWith('.json');
-    const isActions = (path) => String(path).toLowerCase().indexOf('review_actions') >= 0;
-    const cands = entries.filter((e) => isJson(e.path));
-    cands.sort((a, b) => Number(isActions(b.path)) - Number(isActions(a.path)));
-    for (const e of cands) {
-      try {
-        const o = JSON.parse(await e.file.text());
-        if (o && o.schema === 'review-actions/v1' && (!o.case || o.case === queue.case)) return o;
-      } catch (err) { /* not an action log */ }
+  $('folderInput').addEventListener('click', () => { $('folderInput').value = ''; });
+  async function chooseBatchPackage(pkg) {
+    showBatchMenu(false);
+    try {
+      if (pkg !== state.activePackage) {
+        await pickPackages(async () => { await preparePackage(pkg); activatePackage(pkg); });
+      }
+    } catch (err) {
+      setLoad('无法打开该组：' + err.message, true);
     }
-    return null;
+    if (document.activeElement === document.body) batchButton.focus({preventScroll:true});
   }
 
-  function buildActions() {
+  function buildActions(queue = state.queue, edits = state.edits, decisions = state.eventDecisions) {
     const actions = [];
-    for (const f of state.queue.frames) {
-      const ed = editFor(f.frame);
+    for (const f of queue.frames) {
+      const ed = edits.get(frameKey(f.frame));
+      if (!ed) continue;
       for (const idx of [...ed.removed].sort((a, b) => a - b)) {
         const d = f.detections[idx];
         actions.push({frame: f.frame, op: 'remove', xy_px: [d.xy_px[0], d.xy_px[1]], reason: 'manual_remove'});
@@ -801,15 +1491,18 @@
     }
     return {
       schema: 'review-actions/v1',
-      case: state.queue.case,
+      case: queue.case,
       created_at: new Date().toISOString(),
-      expected_count: state.queue.expected_count,
+      expected_count: queue.expected_count,
+      source_chunks: queue.source_chunks,
+      review_record_sha256: queue.review_record_sha256,
+      event_decisions: [...decisions.values()].sort((a,b) => a.id.localeCompare(b.id)),
       actions,
     };
   }
 
-  function actionsText() {
-    return JSON.stringify(buildActions(), null, 2) + String.fromCharCode(10);
+  function actionsText(log = buildActions()) {
+    return JSON.stringify(log, null, 2) + '\n';
   }
 
   function setSaveState(msg, bad) {
@@ -820,44 +1513,89 @@
   }
 
   let saveTimer = null;
-  // Compare actions only: created_at changes on every build, so comparing the
-  // whole file would rewrite it on every frame switch.
-  let lastSavedKey = null;
-  const actionsKey = () => JSON.stringify(buildActions().actions);
+  function actionsStorageKey(queue) {
+    return 'vibrotrack:actions:' + queue.case + ':' +
+      (queue.review_record_sha256 || JSON.stringify(queue.source_chunks || []));
+  }
+
+  function matchesQueue(log, queue) {
+    if (log?.schema !== 'review-actions/v1' || (log.case && log.case !== queue.case)) return false;
+    return !queue.review_record_sha256 ||
+      (log.review_record_sha256 === queue.review_record_sha256 &&
+       JSON.stringify(log.source_chunks) === JSON.stringify(queue.source_chunks));
+  }
+
+  const actionsKey = () => {
+    const {actions, event_decisions, source_chunks, review_record_sha256} = buildActions();
+    return JSON.stringify({actions, event_decisions, source_chunks, review_record_sha256});
+  };
+
   function scheduleSave() {
-    if (!state.queue) return;
+    if (!state.activePackage) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flushSave, 300);
   }
 
-  async function flushSave() {
-    if (!state.queue) return;
-    let text, key;
-    try { key = actionsKey(); text = actionsText(); } catch (err) { return; }
-    if (key === lastSavedKey) return;
-    let wrote = false;
-    if (state.dirHandle) {
-      try {
-        const fh = await state.dirHandle.getFileHandle('review_actions.json', {create: true});
-        const w = await fh.createWritable();
-        await w.write(text);
-        await w.close();
-        wrote = true;
-        setSaveState('已自动保存 ' + new Date().toLocaleTimeString());
-      } catch (err) {
-        setSaveState('目录不可写：' + err.message, true);
+  function saveStatusFor(pkg, message, warning = false) {
+    pkg.saveNote = message;
+    pkg.saveWarn = warning;
+    if (state.activePackage === pkg) setSaveState(message, warning);
+  }
+
+  function flushSave() {
+    const pkg = state.activePackage;
+    if (!pkg) return;
+    const key = actionsKey();
+    if (key === pkg.lastSavedKey) return;
+    const text = actionsText();
+    pkg.lastSavedKey = key;
+    let cached = true;
+    try { localStorage.setItem(actionsStorageKey(pkg.queue), text); }
+    catch { cached = false; }
+    pkg.writeChain = pkg.writeChain.then(async () => {
+      if (pkg.dirHandle) {
+        try {
+          let current = null;
+          try { current = await (await (await pkg.dirHandle.getFileHandle('review_actions.json')).getFile()).text(); }
+          catch (err) { if (err.name !== 'NotFoundError') throw err; }
+          if (current !== pkg.diskText) throw new Error('动作文件已在别处改动');
+          const fh = await pkg.dirHandle.getFileHandle('review_actions.json', {create:true});
+          const writer = await fh.createWritable();
+          await writer.write(text);
+          await writer.close();
+          pkg.diskText = text;
+          saveStatusFor(pkg, '已自动保存 ' + new Date().toLocaleTimeString());
+          return;
+        } catch (err) {
+          saveStatusFor(pkg, '目录保存失败：' + err.message + (cached ? '，已暂存于浏览器' : '，请导出动作'), true);
+          return;
+        }
       }
-    }
-    try { localStorage.setItem('vibrotrack:actions:' + state.queue.case, text); } catch (err) { /* quota */ }
-    lastSavedKey = key;
-    if (!wrote) setSaveState('已暂存在浏览器（未获得目录写权限）');
+      saveStatusFor(pkg, cached ? '已暂存在浏览器，可导出当前组动作' : '浏览器暂存失败，请导出动作', !cached);
+    });
   }
 
   async function filesFromDirectoryHandle(dir) {
     const out = [];
+    let manifestHandle;
+    try { manifestHandle = await dir.getFileHandle('review_batch.json'); }
+    catch (err) { if (err.name !== 'NotFoundError') throw err; }
+    if (manifestHandle) {
+      const file = await manifestHandle.getFile();
+      const dirs = batchFolders(await file.text().then(JSON.parse));
+      out.push({path:'review_batch.json', file});
+      for (const path of dirs) {
+        let handle = dir;
+        for (const part of path.split('/')) handle = await handle.getDirectoryHandle(part);
+        await walk(handle, path + '/', 2);
+      }
+      return out;
+    }
     async function walk(handle, prefix, depth) {
       for await (const [name, h] of handle.entries()) {
-        if (h.kind === 'file') out.push({path: prefix + name, file: await h.getFile()});
+        if (h.kind === 'file' && /\.(json|png|jpe?g|tiff?|webp)$/i.test(name)) {
+          out.push({path:prefix + name, file:await h.getFile(), dirHandle:handle});
+        }
         else if (h.kind === 'directory' && depth < 4) await walk(h, prefix + name + '/', depth + 1);
       }
     }
@@ -893,7 +1631,6 @@
     }
     try {
       const dir = await window.showDirectoryPicker({mode: 'readwrite'});
-      state.dirHandle = dir;
       setLoad('读取目录…');
       await ingestEntries(await filesFromDirectoryHandle(dir));
     } catch (err) {
@@ -939,28 +1676,36 @@
         return;
       }
     }
-    const files = [...(ev.dataTransfer.files || [])].map((f) => ({path: f.name, file: f}));
+    const files = [...(ev.dataTransfer.files || [])].map((f) => ({path:f.webkitRelativePath || f.name, file:f}));
     if (!files.length) { setLoad('没有读到拖入的文件（可以试试点「打开 review 目录」）', true); return; }
     try { await ingestEntries(files); }
     catch (err) { setLoad('拖入文件读取失败：' + err.message, true); }
   });
 
   $('queueInput').addEventListener('change', async () => {
-    const file = $('queueInput').files[0];
+    const input = $('queueInput');
+    const file = input.files[0];
+    input.value = '';
     if (!file) return;
     try {
-      applyQueue(JSON.parse(await file.text()));
+      const entry = {path:file.name, file};
+      await pickPackages(() => installPackages([makePackage(entry, [entry])]));
       setLoad('queue 已载入；请选择 review/frames 文件夹');
     } catch (err) {
-      state.queue = null; state.edits.clear(); $('saveBtn').disabled = true;
-      $('stats').textContent = '未载入';
-      $('frameList').innerHTML = '';
       setLoad('queue 读取失败：' + err.message, true);
     }
   });
 
   function importActions(log) {
-    if (!log || log.schema !== 'review-actions/v1') throw new Error('schema 不是 review-actions/v1');
+    if (!matchesQueue(log, state.queue)) {
+      throw new Error('动作不属于当前候选版本');
+    }
+    const known = new Set(state.queue.frames.flatMap(f => (f.review_events || []).map(e => e.id)));
+    for (const e of log.event_decisions || []) {
+      if (known.has(e.id) && decisionModes.some(([value]) => value === e.state) &&
+          typeof e.decision === 'string') state.eventDecisions.set(e.id, e);
+    }
+    renderReviewEvents();
     const byFrame = new Map(state.queue.frames.map((f) => [f.frame, f]));
     const tol = Number(state.queue.median_radius_px) || 36;
     let n = 0, skipped = 0;
@@ -996,8 +1741,10 @@
   $('actionsInput').addEventListener('change', async () => {
     const file = $('actionsInput').files[0];
     if (!file || !state.queue) return;
+    const pkg = state.activePackage;
     try {
       const log = JSON.parse(await file.text());
+      if (pkg !== state.activePackage) throw new Error('已切换组别，请在对应组重新载入');
       const {n, skipped} = importActions(log);
       setLoad(`已载入 ${n} 条历史动作` + (skipped ? `（${skipped} 条不在本队列里，已跳过）` : ''), false);
     } catch (err) {
@@ -1006,18 +1753,112 @@
     $('actionsInput').value = '';
   });
 
+  function downloadFile(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  const actionFileStem = caseName => caseName.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+  // Action logs are small. Store their UTF-8 bytes in a ZIP so existing tools
+  // can open the individual review-actions/v1 files without a new format.
+  function zipActions(files) {
+    const encoder = new TextEncoder();
+    const entries = [];
+    const directory = [];
+    let offset = 0, directorySize = 0;
+    if (files.length >= 0xffff) throw new Error('复核组过多，无法导出到一个 ZIP');
+    for (const file of files) {
+      const name = encoder.encode(file.name);
+      const data = encoder.encode(file.text);
+      const local = new Uint8Array(30 + name.length);
+      const central = new Uint8Array(46 + name.length);
+      if (name.length > 0xffff || offset + local.length + data.length + directorySize + central.length + 22 >= 0xffffffff) {
+        throw new Error('动作文件过大，无法导出到一个 ZIP');
+      }
+      let crc = 0xffffffff;
+      for (const byte of data) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+      }
+      function writeEntryHeader(view, start) {
+        view.setUint16(start, 20, true); // ZIP format version 2.0.
+        view.setUint16(start + 2, 0x800, true); // UTF-8 file name.
+        view.setUint16(start + 8, 0x21, true); // DOS date 1980-01-01.
+        view.setUint32(start + 10, crc ^ 0xffffffff, true);
+        view.setUint32(start + 14, data.length, true);
+        view.setUint32(start + 18, data.length, true);
+        view.setUint16(start + 22, name.length, true);
+      }
+      const record = new DataView(local.buffer);
+      record.setUint32(0, 0x04034b50, true);
+      writeEntryHeader(record, 4);
+      local.set(name, 30);
+      const index = new DataView(central.buffer);
+      index.setUint32(0, 0x02014b50, true);
+      index.setUint16(4, 20, true);
+      writeEntryHeader(index, 6);
+      index.setUint32(42, offset, true);
+      central.set(name, 46);
+      entries.push(local, data);
+      directory.push(central);
+      offset += local.length + data.length;
+      directorySize += central.length;
+    }
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, files.length, true);
+    end.setUint16(10, files.length, true);
+    end.setUint32(12, directorySize, true);
+    end.setUint32(16, offset, true);
+    return new Blob([...entries, ...directory, end.buffer], {type:'application/zip'});
+  }
+
   $('saveBtn').onclick = () => {
     if (!state.queue) return;
     const out = buildActions();
-    const blob = new Blob([actionsText()], {type: 'application/json'});
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'review_actions.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    lastSavedKey = actionsKey();
-    setLoad(`已生成 ${out.actions.length} 条动作`);
+    const file = state.packages.length > 1 ? actionFileStem(out.case) + '_review_actions.json' : 'review_actions.json';
+    downloadFile(new Blob([actionsText(out)], {type:'application/json'}), file);
+    flushSave();
+    setLoad(`已导出 ${out.case} 的 ${out.event_decisions.length} 条裁决和 ${out.actions.length} 条动作`);
   };
+  $('saveBatchBtn').onclick = async () => {
+    if (state.packages.length < 2) return;
+    await pickPackages(async () => {
+      const active = state.activePackage;
+      const current = buildActions();
+      flushSave();
+      setLoad('正在打包所有复核组的动作…');
+      try {
+        const files = [];
+        const names = new Set();
+        let empty = 0;
+        for (const pkg of state.packages) {
+          await preparePackage(pkg);
+          const snapshot = pkg.snapshot;
+          let log = pkg.log;
+          if (pkg === active) log = current;
+          else if (snapshot) log = buildActions(pkg.queue, snapshot.edits, snapshot.decisions);
+          log ||= buildActions(pkg.queue, new Map(), new Map());
+          if (!log.event_decisions?.length && !log.actions?.length) empty++;
+          const stem = actionFileStem(pkg.queue.case);
+          let name = stem + '_review_actions.json';
+          for (let i = 2; names.has(name); i++) name = stem + '_' + i + '_review_actions.json';
+          names.add(name);
+          files.push({name, text:actionsText(log)});
+        }
+        downloadFile(zipActions(files), 'review_actions_batch_' + current.created_at.replace(/[:.]/g, '-') + '.zip');
+        setLoad('已导出 ' + files.length + ' 组动作' + (empty ? '（' + empty + ' 组无已记录动作或裁决）' : ''));
+      } catch (err) {
+        setLoad('整批导出失败：' + err.message, true);
+      }
+    });
+  };
+  window.addEventListener('pagehide', flushSave);
+  void loadFromQuery();
 })();
 </script>
 </body>

@@ -28,7 +28,7 @@ TIFF frames + apparatus.yaml + boundary mask (or `vibrotrack mask`)
   稠密床的包络拟合可能失败；`centre_quality.gate_passed=false` 时壁半径不可信，
   用 `geometry --wall-radius-px`（或 `--container-radius-mm`）显式给出。
 - **归档**：每个 case 写 `dataset.json`；每个批次写 `index.json`、`acceptance.json`；
-  `verify` 重算所有哈希。`archive` 复制到只读目录并写 `FROZEN.json`。
+  `verify` 重算产物哈希。`archive` 写入冻结快照和 `FROZEN.json`。复核和归档等级见[数据工作流](docs/DATA_WORKFLOW.md)。
 
 ## 安装
 
@@ -174,12 +174,13 @@ vibrotrack verify --batch-dir batch
 ### 6. 冻结归档
 
 ```bash
-vibrotrack archive --batch-dir batch --archive-root archive
+vibrotrack archive --batch-dir batch --archive-root archive --level technical
+vibrotrack verify --batch-dir archive/batch --receipt readback-batch.json
 ```
 
 复制到 `archive/<batch>/` 并写 `FROZEN.json`。`dets_*` 检测缓存和 `progress.json` 默认不复制；归档只保留可复现的最终产品。之后只读；要改就新建批次。
 复制期间会锁定纳入归档的 case。若同一 case 正在提取，请等提取结束后重试归档。
-归档发布前会核对暂存副本里的 case、产物哈希、索引和验收记录。若索引或验收已经过期，请重新运行 `index` 和 `accept`。
+归档发布前会核对暂存副本里的 case、产物哈希、索引和验收记录。若索引或验收已经过期，请重新运行 `index` 和 `accept`。轨迹验收版用 `--level tracking`，原图真值版用 `--level truth`，两者都需要批次内的审批清单。冻结包通过只读 `verify` 回读。完整流程见[数据工作流](docs/DATA_WORKFLOW.md#归档等级与回读)。
 
 ### 7. 检测叠加图
 

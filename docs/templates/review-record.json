@@ -1,0 +1,27 @@
+{
+  "schema": "vibrotrack/review-record/v1",
+  "batch_id": "",
+  "events": [
+    {
+      "id": "CASE-00000-01",
+      "case": "CASE",
+      "kind": "coverage",
+      "frames": [
+        0
+      ],
+      "state": "pending",
+      "evidence": [],
+      "decision": ""
+    }
+  ],
+  "approval": {
+    "case": "CASE",
+    "operator": "",
+    "approval_ref": "",
+    "approval_ref_sha256": "",
+    "confirmed": false,
+    "scope": "",
+    "frame_range": [],
+    "source_chunks": {}
+  }
+}

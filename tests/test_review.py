@@ -81,6 +81,30 @@ def test_curate_add_remove_is_separate_and_marks_manual(tmp_path):
     assert ds['qc']['status'] == 'curated'
 
 
+def test_curate_preserves_provenance_of_retained_rows(tmp_path):
+    case = _make_case(tmp_path)
+    chunk = case / 'chunk_00000_00001.npz'
+    with np.load(chunk, allow_pickle=False) as source:
+        fields = dict(source)
+    fields['manual_edit'] = np.array([1, 0, 0], np.uint8)
+    fields['recovered'] = np.array([0, 0, 1], np.uint8)
+    np.savez(chunk, **fields)
+
+    actions = tmp_path / 'second_review.json'
+    review.write_json(actions, {
+        'schema': 'review-actions/v1', 'case': case.name,
+        'actions': [
+            {'frame': 0, 'op': 'remove', 'xy_px': [30, 10]},
+            {'frame': 1, 'op': 'add', 'xy_px': [25, 25], 'radius_px': 5},
+        ],
+    })
+    out = tmp_path / 'second_curation'
+    review.apply_actions(case, actions, out, tolerance=2)
+    with np.load(out / 'sequences' / case.name / chunk.name, allow_pickle=False) as result:
+        assert result['manual_edit'].tolist() == [1, 0, 1]
+        assert result['recovered'].tolist() == [0, 1, 0]
+
+
 def test_review_cli_writes_queue_and_frame(tmp_path):
     raw = tmp_path / 'raw'
     raw.mkdir()

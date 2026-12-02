@@ -1,0 +1,43 @@
+{
+  "schema": "vibrotrack/algorithm-acceptance/v1",
+  "dataset_role": "independent_holdout",
+  "used_for_tuning": null,
+  "full_range_compared": false,
+  "operator_review_complete": false,
+  "unresolved": null,
+  "target_fixed": null,
+  "artifacts": {
+    "frozen_manifest": {
+      "path": "",
+      "sha256": ""
+    },
+    "operator_approval": {
+      "path": "",
+      "sha256": ""
+    },
+    "plan": {
+      "path": "",
+      "sha256": ""
+    },
+    "baseline_output": {
+      "path": "",
+      "sha256": ""
+    },
+    "candidate_output": {
+      "path": "",
+      "sha256": ""
+    },
+    "comparison_report": {
+      "path": "",
+      "sha256": ""
+    }
+  },
+  "new_errors": {
+    "false_positives": null,
+    "misses": null,
+    "classification_errors": null,
+    "link_gaps": null,
+    "id_swaps": null,
+    "active_id_errors": null
+  }
+}

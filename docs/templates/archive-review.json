@@ -1,0 +1,15 @@
+{
+  "schema": "vibrotrack/archive-review/v1",
+  "source_inventory": {
+    "path": "provenance/source_inventory.json",
+    "sha256": ""
+  },
+  "cases": [
+    {
+      "case": "CASE",
+      "expected_n": 0,
+      "expected_frames": 0,
+      "review_record": "qc/CASE/review-record.json"
+    }
+  ]
+}

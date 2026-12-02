@@ -102,6 +102,11 @@ New reports include `index_sha256`, the hash of the exact `index.json` read for 
   when recorded, the acceptance report's `index_sha256` before writing `FROZEN.json`.
   It records a fresh hash of every archived product. Create a new batch when updating frozen data.
 
+Frozen manifests may record `archive_level` as `technical`, `tracking`, or `truth`.
+Tracking and truth archives include `archive_acceptance.json` with verified approval
+evidence. On a frozen directory, `verify` checks the entire manifest in read-only
+mode. Use `--receipt` to save an independent readback outside the archive.
+
 ## Review / curation products
 
 `vibrotrack review` writes `review-queue/v1`:

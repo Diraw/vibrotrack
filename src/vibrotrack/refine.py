@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import shutil
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -64,6 +65,9 @@ RECOVER_DEFAULTS = dict(
     recover_seed_sep=0.8,  # skip seeds this close (x mean radius) to a detection
     recover_bright_min=80.0,
 )
+
+RIM_SEED_THRESHOLD = 0.35
+RIM_PEAK_WINDOW = 13  # pixels in the half-resolution image
 
 
 # --------------------------------------------------------------------------- gaps
@@ -312,6 +316,48 @@ def _hough_seeds(image, p):
     return (np.asarray(circles[0][:, :2], np.float32) * 2.0)
 
 
+@lru_cache(maxsize=16)
+def _rim_template(radius, half):
+    y, x = np.mgrid[-half:half + 1, -half:half + 1].astype(np.float32)
+    distance = np.hypot(x, y)
+    r = radius / 2.0
+    template = np.clip((r + 0.8 - distance) / 1.6, 0, 1)
+    annulus = ((distance >= 0.7 * r) & (distance <= 1.2 * r)).astype(np.uint8)
+    return template, annulus
+
+
+def _rim_seeds(image, mask, radii):
+    """Propose centres by comparing the expected rim in a single frame."""
+    if min(image.shape[:2]) < 2:
+        return np.empty((0, 2), np.float32)
+    small = cv2.resize(_as_uint8(image), None, fx=.5, fy=.5,
+                       interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+    window = np.ones((RIM_PEAK_WINDOW, RIM_PEAK_WINDOW), np.uint8)
+    peaks = []
+    for radius in radii:
+        half = (25 if 25 <= radius <= 40 else
+                max(10, int(np.ceil(1.2 * radius / 2.0 + 3))))
+        if 2 * half + 1 > min(small.shape):
+            continue
+        template, annulus = _rim_template(float(radius), half)
+        score = cv2.matchTemplate(small, template, cv2.TM_CCOEFF_NORMED, mask=annulus)
+        np.nan_to_num(score, copy=False, nan=-1, posinf=-1, neginf=-1)
+        height, width = score.shape
+        # Mask the centre before peak selection so an excluded neighbour
+        # cannot suppress a peak inside the interior.
+        eligible = mask[2 * half:2 * (half + height):2, 2 * half:2 * (half + width):2] != 0
+        score[~eligible] = -1
+        yy, xx = np.where((score >= RIM_SEED_THRESHOLD) & (score == cv2.dilate(score, window)))
+        peaks.append(2 * np.column_stack((xx + half, yy + half)))
+    if not peaks:
+        return np.empty((0, 2), np.float32)
+    seeds = np.concatenate(peaks).astype(np.float32)
+    if len(peaks) > 1:
+        _, first = np.unique(seeds, axis=0, return_index=True)
+        seeds = seeds[np.sort(first)]
+    return seeds
+
+
 def _load_mask(case_dir):
     """The interior mask named by dataset.json, or None."""
     p = Path(case_dir) / 'dataset.json'
@@ -332,15 +378,15 @@ def _load_mask(case_dir):
     return None if m is None else (m > 127)
 
 
-def _recover_rows(image, rec, mask, classes, p, params):
-    """Fit extra discs at Hough seeds; the marker veto keeps precision.
+def _recover_rows(image, rec, mask, classes, p, params, *, seeds=None):
+    """Fit and validate extra discs from spatial seeds.
 
     The template stage misses a disc whose rim is partly covered by a neighbour, but
-    the disc still has 20-45 clean rays and a visible dark marker. Hough finds the
-    circle; the local fit and a valid marker supply the precision that the template
-    peak used to give. Seeds inside the frozen-disc bites are dropped by the mask.
+    the disc can still have clean rays and a visible dark marker. Both seed sources
+    use the same local fit, marker and spacing checks.
     """
-    seeds = _hough_seeds(image, p)
+    if seeds is None:
+        seeds = _hough_seeds(image, p)
     if not len(seeds):
         return []
     if mask is not None:
@@ -350,7 +396,10 @@ def _recover_rows(image, rec, mask, classes, p, params):
     xy = np.asarray(rec['xy_px'], float).reshape(-1, 2)
     if len(xy) and len(seeds):
         dmin, _ = cKDTree(xy).query(seeds)
-        seeds = seeds[dmin > float(p['recover_seed_sep']) * float(np.mean(classes))]
+        seed_sep = float(p['recover_seed_sep']) * float(np.mean(classes))
+        # Even moving the full fitting allowance cannot separate these seeds.
+        fit_sep = float(params['min_sep']) * min(classes)
+        seeds = seeds[(dmin > seed_sep) & (dmin + float(params['max_offset']) >= fit_sep)]
     rows = []
     for seed in seeds:
         best = None
@@ -358,6 +407,11 @@ def _recover_rows(image, rec, mask, classes, p, params):
             fit = fit_local(image, seed, float(r), **params)
             if fit is None:
                 continue
+            if mask is not None:
+                x, y = fit['xy_px']
+                if not (0 <= x < mask.shape[1] and 0 <= y < mask.shape[0]
+                        and mask[int(y), int(x)]):
+                    continue
             if best is None or fit['rays'] > best[0]['rays']:
                 best = (fit, float(r))
         if best is None:
@@ -412,7 +466,7 @@ def _marker_fields(fit, radius, image):
                 marker_area_px=int(area[0]))
 
 
-def _head_fill(frames, by_fid, image_for, max_head, params, radius_fallback):
+def _head_fill(frames, by_fid, image_for, max_head, params, radius_fallback, target_frames=None):
     """Extend every track backwards from its first detection, one frame at a time.
 
     The detector needs a few frames of prior before it locks onto a disc in a dim or
@@ -450,7 +504,10 @@ def _head_fill(frames, by_fid, image_for, max_head, params, radius_fallback):
             v = (p_next - p_start) / float(f_next - f_start)
             cur_p = p_start
             added = 0
-            for f in range(f_start - 1, 0, -1):
+            low = 1
+            if target_frames is not None:
+                low = min((f for f in target_frames if 0 < f < f_start), default=f_start)
+            for f in range(f_start - 1, low - 1, -1):
                 pred = cur_p - v
                 image = image_for(f)
                 fit = fit_local(image, pred, r, **params)
@@ -465,8 +522,9 @@ def _head_fill(frames, by_fid, image_for, max_head, params, radius_fallback):
                            if len(existing) else float('inf'))
                 if nearest < float(params['min_sep']) * r:
                     break
-                push_row(rec, _row_from(fit, r, nearest, image))
-                added += 1
+                if target_frames is None or f in target_frames:
+                    push_row(rec, _row_from(fit, r, nearest, image))
+                    added += 1
                 new_p = np.asarray(fit['xy_px'], float)
                 v = cur_p - new_p
                 cur_p = new_p
@@ -481,6 +539,8 @@ def _head_fill(frames, by_fid, image_for, max_head, params, radius_fallback):
         v = (p_next - p_prev) / float(f_next - f0)
         cur_p = p_prev
         low = max(0, f0 - int(max_head))
+        if target_frames is not None:
+            low = min((f for f in target_frames if low <= f < f0), default=f0)
         added = 0
         for f in range(f0 - 1, low - 1, -1):
             pred = cur_p - v
@@ -497,8 +557,9 @@ def _head_fill(frames, by_fid, image_for, max_head, params, radius_fallback):
                        if len(existing) else float('inf'))
             if nearest < float(params['min_sep']) * r:
                 break
-            push_row(rec, _row_from(fit, r, nearest, image))
-            added += 1
+            if target_frames is None or f in target_frames:
+                push_row(rec, _row_from(fit, r, nearest, image))
+                added += 1
             new_p = np.asarray(fit['xy_px'], float)
             v = cur_p - new_p
             cur_p = new_p
@@ -662,13 +723,21 @@ def _annotate_readme(out_root, record):
 def refine_case(case_dir, out_root, raw_dir, *, max_gap=None, radius=None,
                 min_rays=None, max_rmse=None, max_offset=None, min_sep=None,
                 limit=0, force=False, verbose=False, incremental=True, workers=1,
-                min_track_length=0, recover=False, head_fill=0):
-    """Recover missing particles on one case and write a new, re-linked copy."""
+                min_track_length=0, recover=False, head_fill=0, recover_rim_frames=(),
+                target_frames=None):
+    """Recover missing particles on one case and write a new, re-linked copy.
+
+    When target_frames is supplied, insertions are limited to those frames.
+    Observations from the rest of the case still provide tracking context.
+    """
     case_dir = R.resolve_case_dir(case_dir)
     out_root = Path(out_root).expanduser().resolve()
     seq_out = out_root / 'sequences' / case_dir.name
     if seq_out.resolve() == case_dir.resolve():
         raise ValueError('choose a new --out; in-place refinement is not allowed')
+    rim_frames = sorted(set(recover_rim_frames))
+    if recover and rim_frames:
+        raise ValueError('choose one of --recover and --recover-rim')
 
     cfg = _case_settings(case_dir)
     linker = str(cfg.get('linker', 'v2')).lower()
@@ -682,6 +751,17 @@ def refine_case(case_dir, out_root, raw_dir, *, max_gap=None, radius=None,
             if 'recovered' not in rec:
                 rec['recovered'] = np.zeros(len(rec['xy_px']), np.uint8)
     frames = [item for group in chunk_frames for item in group]
+    by_fid = {int(fid): rec for fid, rec in frames}
+    if target_frames is not None:
+        target_frames = set(target_frames)
+        unknown = target_frames - by_fid.keys()
+        if unknown:
+            raise ValueError('refinement target frames outside the case: %s' % sorted(unknown))
+        rim_frames = [fid for fid in rim_frames if fid in target_frames]
+    unknown = set(rim_frames) - by_fid.keys()
+    if unknown:
+        raise ValueError('rim recovery frames outside the case: %s' % sorted(unknown))
+    rim_frames = [int(fid) for fid in rim_frames]
     if int(min_track_length or 0) > 0:
         # Fragments are the signature of a false detection: a pocket fit repeats at the
         # same geometry and cannot survive as a long track. Drop whole identities below
@@ -745,13 +825,18 @@ def refine_case(case_dir, out_root, raw_dir, *, max_gap=None, radius=None,
     gaps = find_gaps(frames, max_gap=max_gap,
                      boundary_gate=params['boundary_gate'],
                      boundary_growth=params['boundary_growth'])
+    if target_frames is not None:
+        scoped = []
+        for gap in gaps:
+            selected_frames = [fid for fid in gap['frames'] if fid in target_frames]
+            if selected_frames:
+                scoped.append(dict(gap, frames=selected_frames))
+        gaps = scoped
     # Distinct boundary targets can yield distinct fitting seeds. Never discard
     # one before looking at pixels. The spatial duplicate-centre gate below
     # prevents two accepted predictions from inserting the same particle twice.
     if limit:
         gaps = gaps[:int(limit)]
-    by_fid = {int(fid): rec for fid, rec in frames}
-
     attempts = []
     recovered_rows = []
     n_recovered = 0
@@ -827,19 +912,19 @@ def refine_case(case_dir, out_root, raw_dir, *, max_gap=None, radius=None,
     # Replay the reference state after insertions (EMA changes can propagate).
     head_fill_info = {'max_frames': int(head_fill or 0), 'n_added': 0, 'tracks': []}
     if int(head_fill or 0) > 0:
-        # Before the Hough pass: those rows would look like an existing detection and
+        # Before the spatial pass: those rows would look like an existing detection and
         # stop the backward walk at the first frame it covers.
-        filled = _head_fill(frames, by_fid, image_for, int(head_fill), params, radius)
+        filled = _head_fill(frames, by_fid, image_for, int(head_fill), params, radius, target_frames)
         head_fill_info['tracks'] = [{'track': int(t), 'first_frame': int(f0),
                                      'n_added': int(n)} for t, f0, n in filled]
         head_fill_info['n_added'] = sum(int(n) for _t, _f0, n in filled)
 
-    recovery = {'enabled': bool(recover)}
-    if recover:
+    recovery = {'enabled': bool(recover or rim_frames)}
+    if recovery['enabled']:
         mask = _load_mask(case_dir)
         if mask is None:
             raise FileNotFoundError(
-                '--recover needs the interior mask named by dataset.json; without it '
+                'spatial recovery needs the interior mask named by dataset.json; without it '
                 'the frozen discs in the wall band would be re-added as particles')
         rp = dict(RECOVER_DEFAULTS)
         fit_params = params
@@ -848,11 +933,20 @@ def refine_case(case_dir, out_root, raw_dir, *, max_gap=None, radius=None,
         classes = [float(c) for c in D2._radius_classes(radii_all, None)]
         if not classes:
             classes = [float(radius)]
+        if not all(np.isfinite(c) and c > 0 for c in classes):
+            raise ValueError('spatial recovery needs a positive particle radius')
         added = 0
         per_frame = []
-        for fid, rec in frames:
+        selected = [(fid, by_fid[fid]) for fid in rim_frames] if rim_frames else frames
+        if target_frames is not None:
+            selected = [(fid, rec) for fid, rec in selected if fid in target_frames]
+        for fid, rec in selected:
             image = image_for(fid)
-            rows = _recover_rows(image, rec, mask, classes, rp, fit_params)
+            if mask.shape != image.shape[:2]:
+                raise ValueError('spatial recovery mask and frame have different shapes')
+            seeds = _rim_seeds(image, mask, classes) if rim_frames else None
+            rows = _recover_rows(image, rec, mask, classes, rp, fit_params, seeds=seeds)
+            before = added
             for fit, r in rows:
                 existing = np.asarray(rec['xy_px'], float)
                 nearest = float(np.hypot(existing[:, 0] - fit['xy_px'][0],
@@ -862,10 +956,14 @@ def refine_case(case_dir, out_root, raw_dir, *, max_gap=None, radius=None,
                     continue
                 push_row(rec, _row_from(fit, r, nearest, image))
                 added += 1
-            if rows:
-                per_frame.append({'frame': int(fid), 'n': len(rows)})
+            if added > before:
+                per_frame.append({'frame': int(fid), 'n': added - before})
         recovery.update(n_added=added, classes=classes, params=rp,
-                        frames=per_frame, mask=str(mask is not None))
+                        frames=per_frame, mask=str(mask is not None),
+                        seed_method='masked_rim' if rim_frames else 'hough')
+        if rim_frames:
+            recovery.update(requested_frames=rim_frames,
+                            rim_threshold=RIM_SEED_THRESHOLD, rim_peak_window=RIM_PEAK_WINDOW)
 
     stats = R._link_frames(frames, linker=linker, gap=link_gap)
     link_mode = 'full'
@@ -924,6 +1022,8 @@ def refine_case(case_dir, out_root, raw_dir, *, max_gap=None, radius=None,
                  'recovered=1 and were placed by a local fixed-radius fit seeded at the '
                  'track prediction. No position is interpolated.'),
     }
+    if target_frames is not None:
+        record['target_frames'] = sorted(target_frames)
     refine_path = seq_out / 'refine.json'
     R._write_json(refine_path, record)
     _annotate_readme(out_root, record)

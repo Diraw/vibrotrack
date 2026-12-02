@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from vibrotrack import batch, case_output, schema
+from vibrotrack import batch, case_output, cli, schema
 
 
 def _write_case(batch_dir, name='syn', counts=(2, 1)):
@@ -171,9 +171,12 @@ def test_archive_holds_publication_locks_during_copy(tmp_path, monkeypatch):
 def test_archive_force_preserves_old_copy_when_source_case_is_busy(tmp_path, interrupted):
     batch_dir = tmp_path / 'batch'
     case = _write_case(batch_dir)
+    _write_geometry(case)
+    batch.build_index(batch_dir)
+    assert batch.accept(batch_dir)['accepted']
     archive_root = tmp_path / 'archives'
     previous = archive_root / batch_dir.name / 'FROZEN.json'
-    schema.write_json(previous, {'generation': 'previous'})
+    schema.write_json(previous, {'generation': 'previous', 'archive_level': 'technical'})
 
     if interrupted:
         schema.write_json(case / case_output.STAGE_NAME / 'prepared.json', {})
@@ -183,16 +186,18 @@ def test_archive_force_preserves_old_copy_when_source_case_is_busy(tmp_path, int
         with case_output.case_lock(case):
             with pytest.raises(RuntimeError, match='another extraction or archive'):
                 batch.archive(batch_dir, archive_root, force=True)
-    assert schema.read_json(previous) == {'generation': 'previous'}
+    assert schema.read_json(previous) == {'generation': 'previous', 'archive_level': 'technical'}
 
 
 @pytest.mark.parametrize('interrupt_at', ['after_backup', 'before_install', 'after_install'])
 def test_archive_force_restores_after_interrupted_rename(tmp_path, monkeypatch, interrupt_at):
     batch_dir = tmp_path / 'batch'
-    _write_case(batch_dir)
+    _write_geometry(_write_case(batch_dir))
+    batch.build_index(batch_dir)
+    assert batch.accept(batch_dir)['accepted']
     archive_root = tmp_path / 'archives'
     dest = archive_root / batch_dir.name
-    schema.write_json(dest / 'FROZEN.json', {'generation': 'previous'})
+    schema.write_json(dest / 'FROZEN.json', {'generation': 'previous', 'archive_level': 'technical'})
     (dest / 'old-product.txt').write_text('preserve me', encoding='utf8')
     rename = Path.rename
 
@@ -210,7 +215,7 @@ def test_archive_force_restores_after_interrupted_rename(tmp_path, monkeypatch, 
     with pytest.raises(KeyboardInterrupt):
         batch.archive(batch_dir, archive_root, force=True)
 
-    assert schema.read_json(dest / 'FROZEN.json') == {'generation': 'previous'}
+    assert schema.read_json(dest / 'FROZEN.json') == {'generation': 'previous', 'archive_level': 'technical'}
     assert (dest / 'old-product.txt').read_text(encoding='utf8') == 'preserve me'
     assert list(archive_root.iterdir()) == [dest]
 
@@ -271,7 +276,7 @@ def test_archive_rejects_late_reindex_and_accept_without_replacing_destination(t
     archive_root = tmp_path / 'archives'
     previous = archive_root / batch_dir.name / 'FROZEN.json'
     if force:
-        schema.write_json(previous, {'generation': 'previous'})
+        schema.write_json(previous, {'generation': 'previous', 'archive_level': 'technical'})
     copytree = batch.shutil.copytree
 
     def interleave_copy(src, dest, *args, **kwargs):
@@ -285,7 +290,7 @@ def test_archive_rejects_late_reindex_and_accept_without_replacing_destination(t
     with pytest.raises(ValueError, match='archive snapshot case set disagrees'):
         batch.archive(batch_dir, archive_root, force=force)
     if force:
-        assert schema.read_json(previous) == {'generation': 'previous'}
+        assert schema.read_json(previous) == {'generation': 'previous', 'archive_level': 'technical'}
     else:
         assert not previous.parent.exists()
     assert not list(archive_root.glob('.vibrotrack-archive-*'))
@@ -318,15 +323,14 @@ def test_archive_rejects_stale_or_mixed_index(tmp_path, historical_mix):
         batch.archive(batch_dir, tmp_path / 'archives', force=True)
 
 
-def test_archive_force_allows_missing_index_and_acceptance(tmp_path):
+def test_archive_force_still_requires_index_and_acceptance(tmp_path):
     batch_dir = tmp_path / 'batch'
-    case = _write_case(batch_dir)
-    dest, frozen = batch.archive(batch_dir, tmp_path / 'archives', force=True)
+    _write_case(batch_dir)
+    archive_root = tmp_path / 'archives'
+    with pytest.raises(FileNotFoundError, match='accept'):
+        batch.archive(batch_dir, archive_root, force=True)
+    assert not (archive_root / batch_dir.name).exists()
 
-    assert (dest / 'sequences' / case.name / 'dataset.json').exists()
-    assert not (dest / 'index.json').exists()
-    assert not (dest / 'acceptance.json').exists()
-    assert schema.read_json(dest / 'FROZEN.json') == frozen
 
 def test_archive_requires_acceptance_for_exact_index_bytes(tmp_path):
     batch_dir = tmp_path / 'batch'
@@ -354,3 +358,127 @@ def test_archive_refuses_destination_that_contains_the_source(tmp_path):
     with pytest.raises(ValueError, match='outside the source'):
         batch.archive(batch_dir, tmp_path, force=True)
     assert (case / 'dataset.json').is_file()
+
+
+def test_archive_rejects_stale_verification_and_does_not_publish(tmp_path):
+    source = tmp_path / 'batch'
+    seq = _write_case(source)
+    _write_geometry(seq)
+    batch.build_index(source)
+    assert batch.accept(source)['accepted']
+    _write_geometry(seq, wall=501.)
+    store = tmp_path / 'store'
+    with pytest.raises(ValueError, match='hash disagrees'):
+        batch.archive(source, store)
+    assert not (store / source.name).exists()
+
+
+def test_verify_rejects_case_added_after_indexing(tmp_path):
+    source = tmp_path / 'batch'
+    _write_geometry(_write_case(source))
+    batch.build_index(source)
+    assert batch.accept(source)['accepted']
+    _write_geometry(_write_case(source, name='unindexed'))
+    with pytest.raises(ValueError, match='sequence list does not match'):
+        batch.verify(source)
+
+
+def test_technical_freeze_readback_and_technical_replacement(tmp_path):
+    source = tmp_path / 'batch'
+    _write_geometry(_write_case(source))
+    batch.build_index(source)
+    assert batch.accept(source)['accepted']
+    store = tmp_path / 'archive'
+    dest, frozen = batch.archive(source, store)
+    assert frozen['archive_level'] == 'technical'
+    files = {p.relative_to(dest): p.read_bytes() for p in dest.rglob('*') if p.is_file()}
+    receipt = tmp_path / 'readback.json'
+    assert cli.main(['verify', '--batch-dir', str(dest), '--receipt', str(receipt)]) == 0
+    assert schema.read_json(receipt)['frozen_sha256'] == schema.sha256(dest / 'FROZEN.json')
+    assert files == {p.relative_to(dest): p.read_bytes() for p in dest.rglob('*') if p.is_file()}
+    with pytest.raises(ValueError, match='read-only'):
+        batch.accept(dest)
+    with pytest.raises(ValueError, match='outside'):
+        cli.main(['verify', '--batch-dir', str(dest), '--receipt', str(dest / 'readback.json')])
+    (dest / 'uncatalogued.txt').touch()
+    with pytest.raises(ValueError, match='mismatch'):
+        batch.verify_frozen(dest)
+    old_manifest = (dest / 'FROZEN.json').read_bytes()
+    # Restore the fixture before checking that a technical replacement keeps it.
+    (dest / 'uncatalogued.txt').unlink()
+    batch.archive(source, store, force=True)
+    backup, = store.glob('.batch.backup-*')
+    assert (backup / 'FROZEN.json').read_bytes() == old_manifest
+
+
+def test_failed_replacement_restores_the_old_archive(tmp_path, monkeypatch):
+    source = tmp_path / 'batch'
+    _write_geometry(_write_case(source))
+    batch.build_index(source)
+    assert batch.accept(source)['accepted']
+    store = tmp_path / 'archive'
+    dest, _ = batch.archive(source, store)
+    old = schema.sha256(dest / 'FROZEN.json')
+    rename = Path.rename
+
+    def fail_publish(path, target):
+        if path.name == 'snapshot' and Path(target) == dest:
+            raise OSError('simulated publish failure')
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, 'rename', fail_publish)
+    with pytest.raises(OSError, match='simulated publish failure'):
+        batch.archive(source, store, force=True)
+    assert batch.verify_frozen(dest)['frozen_sha256'] == old
+
+
+def test_tracking_archive_requires_bound_approval_and_motion_limit(tmp_path):
+    source = tmp_path / 'batch'
+    seq = _write_case(source, counts=(2, 2))
+    _write_geometry(seq)
+    npz, = seq.glob('chunk_*.npz')
+    with np.load(npz) as z:
+        columns = dict(z)
+    columns.update(xy_px=np.array([[10, 10], [28, 10], [12, 10], [27, 10]], np.float32),
+                   segment_id=np.array([0, 1, 0, 1]), previous_detection=np.array([-1, -1, 0, 1]),
+                   link_valid=np.array([False, False, True, True]), step_px=np.array([np.nan, np.nan, 2., 1.]))
+    np.savez(npz, **columns)
+    ds = seq / 'dataset.json'
+    dataset = schema.read_json(ds)
+    dataset['retention'] = {'raw_path': 'test-raw'}
+    schema.write_json(ds, dataset)
+    batch.build_index(source)
+    assert batch.accept(source)['accepted']
+
+    inventory = source / 'inventory.json'
+    schema.write_json(inventory, {'cases': [{'case': 'syn', 'frames': 2, 'raw': 'test-raw'}]})
+    evidence = source / 'confirmation.txt'
+    evidence.write_text('Operator accepted the full two-frame run with a 2.5 px limit.', encoding='utf8')
+    manifest = source / 'archive-review.json'
+    schema.write_json(manifest, {'schema': 'vibrotrack/archive-review/v1',
+        'source_inventory': {'path': inventory.name, 'sha256': schema.sha256(inventory)},
+        'cases': [{'case': 'syn', 'expected_n': 2, 'expected_frames': 2, 'review_record': 'review-record.json'}]})
+    record = source / 'review-record.json'
+    approval = {'case': 'syn', 'operator': 'fixtures', 'confirmed': True,
+                'scope': 'full_duration_particle_centres_and_temporal_tracks', 'frame_range': [0, 1],
+                'source_chunks': {npz.name: schema.sha256(npz)}, 'max_step_px': 1.5,
+                'approval_ref': evidence.name, 'approval_ref_sha256': schema.sha256(evidence)}
+    data = {'schema': 'vibrotrack/review-record/v1', 'events': [], 'approval': approval}
+    schema.write_json(record, data)
+    target = tmp_path / 'archive'
+    with pytest.raises(ValueError, match='displacement'):
+        batch.archive(source, target, level='tracking', review_manifest=manifest)
+    approval['max_step_px'] = 2.5
+    schema.write_json(record, data)
+    with pytest.raises(ValueError, match='required scope'):
+        batch.archive(source, target, level='truth', review_manifest=manifest)
+    approval['approval_ref_sha256'] = 'wrong'
+    schema.write_json(record, data)
+    with pytest.raises(ValueError, match='evidence hash'):
+        batch.archive(source, target, level='tracking', review_manifest=manifest)
+    approval['approval_ref_sha256'] = schema.sha256(evidence)
+    schema.write_json(record, data)
+    dest, frozen = batch.archive(source, target, level='tracking', review_manifest=manifest)
+    assert frozen['archive_level'] == 'tracking'
+    assert schema.read_json(dest / 'archive_acceptance.json')['cases'][0]['motion']['largest_step']['step_px'] == 2.0
+    assert batch.verify_frozen(dest)['archive_level'] == 'tracking'

@@ -164,7 +164,80 @@ def missing_hints(flagged, rows, window=_HINT_WINDOW, merge_px=_HINT_MERGE_PX):
     return hints
 
 
-def build_queue(case_dir, expected_count=None, max_frames=0):
+
+def _attach_trajectory_evidence(frames, selected):
+    """Show linker evidence, never infer an edge from equal IDs or proximity."""
+    events = {}
+    uses = {}
+    for frame in frames:
+        for event in frame['review_events']:
+            events[event['id']] = event
+            uses.setdefault(event['id'], []).append(frame)
+    for event_id, event in events.items():
+        seeds = event.get('trajectory_seed_by_frame') or event.get('recovered_candidates_by_frame') or {}
+        required = event['kind'] in ('link_gap', 'id_switch', 'id_swap', 'id_conflict') or (
+            event['kind'] == 'detector_disagreement' and any(
+                v.get('prior_rows_without_successors') or v.get('missing_or_nonadjacent_predecessors')
+                for v in (event.get('parent_location_by_frame') or {}).values()))
+        if not seeds and not required:
+            continue
+        spread = uses[event_id]
+        rows, follows, roots = {}, {}, set()
+        valid = True
+        for frame in spread:
+            f = frame['frame']
+            rec = selected[f]
+            if not all(k in rec for k in ('review_row', 'segment_id', 'previous_detection', 'link_valid', 'xy_px')):
+                valid = False
+                continue
+            for row, sid, prev, linked, xy in zip(rec['review_row'], rec['segment_id'], rec['previous_detection'], rec['link_valid'], rec['xy_px']):
+                if not np.isfinite(xy).all():
+                    continue
+                row, prev = int(row), int(prev)
+                if row in rows:
+                    valid = False
+                rows[row] = {'frame': f, 'row': row, 'segment_id': int(sid), 'xy_px': [float(xy[0]), float(xy[1])],
+                             'previous_row': prev if linked and prev >= 0 else None}
+            for seed in seeds.get(str(f), []):
+                if 'xy_px' not in seed or 'segment_id' not in seed:
+                    valid = False
+                    continue
+                candidates = [int(r) for r, sid, xy in zip(rec['review_row'], rec['segment_id'], rec['xy_px'])
+                              if int(sid) == seed['segment_id'] and np.linalg.norm(xy - np.asarray(seed['xy_px'])) <= 0.05]
+                if len(candidates) == 1:
+                    roots.add(candidates[0])
+                else:
+                    valid = False
+        for row, node in rows.items():
+            prev = node['previous_row']
+            if prev in rows and rows[prev]['frame'] < node['frame']:
+                follows.setdefault(prev, []).append(row)
+        pending = list(roots)
+        seen = set()
+        while pending:
+            row = pending.pop()
+            if row in seen:
+                continue
+            seen.add(row)
+            pending.extend(follows.get(row, []))
+            prev = rows[row]['previous_row']
+            if prev in rows and rows[prev]['frame'] < rows[row]['frame']:
+                pending.append(prev)
+        start = spread[0]['frame']
+        for frame in spread:
+            f = frame['frame']
+            hits = [rows[r].copy() for r in sorted(seen) if rows[r]['frame'] == f]
+            for node in hits:
+                prev = rows.get(node['previous_row'])
+                if prev is not None and prev['frame'] < f:
+                    node['predecessor'] = prev
+                elif f != start:
+                    node['missing_predecessor_in_window'] = True
+            frame.setdefault('review_tracks', {})[event_id] = {
+                'available': bool(valid and seen), 'nodes': hits}
+
+
+def build_queue(case_dir, expected_count=None, max_frames=0, *, extra_frames=None):
     """Build a review queue for frames whose count differs from the run mode.
 
     Returns ``(queue, selected)`` where ``selected`` maps frame id to detection
@@ -178,6 +251,10 @@ def build_queue(case_dir, expected_count=None, max_frames=0):
     if max_frames and len(flagged) > int(max_frames):
         flagged = flagged[:int(max_frames)]
 
+    extra_frames = extra_frames or {}
+    if any(not 0 <= i < len(counts) for i in extra_frames):
+        raise ValueError('explicit review frame outside detection range')
+    flagged = sorted(set(flagged) | set(extra_frames))
     selected = {}
     if flagged:
         wanted = set(flagged)
@@ -189,6 +266,9 @@ def build_queue(case_dir, expected_count=None, max_frames=0):
                     fid = int(fid)
                     if fid in wanted and fid not in selected:
                         selected[fid] = _frame_rows(z, i, arrays)
+                        base = int(z['global_detection_offset']) if 'global_detection_offset' in z else 0
+                        lo, hi = map(int, z['frame_offsets'][i:i+2])
+                        selected[fid]['review_row'] = np.arange(base + lo, base + hi)
             if len(selected) == len(wanted):
                 break
     missing = sorted(set(flagged) - set(selected)) if flagged else []
@@ -234,11 +314,13 @@ def build_queue(case_dir, expected_count=None, max_frames=0):
             'count': int(n),
             'expected': expected,
             'delta': int(n) - expected,
-            'reason': 'count_mismatch',
+            'reason': 'count_mismatch' if n != expected else 'explicit_review',
+            'review_events': extra_frames.get(fid, []),
             'detections': dets,
             'hints': hints.get(fid, [])[:max(0, expected - n)],
         })
 
+    _attach_trajectory_evidence(frame_list, selected)
     queue = {
         'schema': QUEUE_SCHEMA,
         'case': case_dir.name,
@@ -376,11 +458,19 @@ def apply_actions(case_dir, actions_path, out_dir, *, tolerance=8.0,
     chunks = _chunks(case_dir)
     if not chunks:
         raise FileNotFoundError('no chunk_*.npz in %s' % case_dir)
+    actions_obj, actions, actions_sha = _read_actions(actions_path)
+    if actions_obj.get('case') not in (None, case_dir.name):
+        raise ValueError('actions target a different case')
+    if 'source_chunks' in actions_obj:
+        expected = [{'file': p.name, 'sha256': _sha256(p)} for p in chunks]
+        if actions_obj['source_chunks'] != expected:
+            raise ValueError('actions source chunks changed; reopen the correct review queue')
+    if out_dir == case_dir or out_dir in case_dir.parents or case_dir in out_dir.parents:
+        raise ValueError('curation output must be separate from the input case')
     if out_dir.exists() and any(out_dir.iterdir()):
         if not force:
             raise FileExistsError('output is not empty (use --force): %s' % out_dir)
         shutil.rmtree(out_dir)
-    actions_obj, actions, actions_sha = _read_actions(actions_path)
     shape = _image_shape(case_dir, image_shape)
     by_frame = {}
     for a in actions:
@@ -417,9 +507,10 @@ def apply_actions(case_dir, actions_path, out_dir, *, tolerance=8.0,
         with np.load(cf, allow_pickle=False) as z:
             ids = np.asarray(z['frame_ids']).reshape(-1)
             offs = np.asarray(z['frame_offsets']).reshape(-1)
-            arrays = {k: np.asarray(z[k]) for k in _DETECTION_FIELDS if k in z}
+            arrays = {k: np.asarray(z[k]) for k in (*_DETECTION_FIELDS, 'recovered') if k in z}
+            previous_manual = np.asarray(z['manual_edit'], dtype=np.uint8) if 'manual_edit' in z else None
             scalar = {k: np.asarray(z[k]) for k in z.files
-                      if k not in set(_DETECTION_FIELDS) | {'frame_ids', 'frame_offsets'}
+                      if k not in arrays and k not in {'frame_ids', 'frame_offsets', 'manual_edit'}
                       and np.asarray(z[k]).ndim == 0}
         if 'xy_px' not in arrays:
             raise ValueError('chunk has no xy_px: %s' % cf)
@@ -537,8 +628,10 @@ def apply_actions(case_dir, actions_path, out_dir, *, tolerance=8.0,
                     parts.append(default.reshape(1, *arr.shape[1:]))
             new_arrays[key] = np.concatenate(parts, axis=0) if parts else arr[:0]
 
-        new_arrays['manual_edit'] = np.asarray(
-            [1 if kind == 'add' else 0 for kind, _ in final_rows], np.uint8)
+        new_arrays['manual_edit'] = np.asarray([
+            1 if kind == 'add' else previous_manual[value] if previous_manual is not None else 0
+            for kind, value in final_rows
+        ], np.uint8)
         # Rebuild offsets from the final row order.  Every source frame is kept,
         # even if a reviewer removed every detection in it.  Use an explicit
         # frame map so zero-row frames and inserted rows are unambiguous.

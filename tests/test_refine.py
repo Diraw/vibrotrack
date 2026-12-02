@@ -17,6 +17,7 @@ import pytest
 
 from vibrotrack import refine as RF
 from vibrotrack import relink as RL
+from vibrotrack.cli import main
 
 R = 37.0
 
@@ -169,6 +170,13 @@ def test_refine_case_end_to_end(tmp_path):
     assert np.hypot(rec_xy[0] - 138.0, rec_xy[1] - 126.0) < 3.0
     assert json.loads((Path(out) / 'refine.json').read_text(encoding='utf8'))[
         'n_recovered'] == 1
+
+    scoped, scoped_out = RF.refine_case(case, tmp_path / 'scoped', raw,
+                                       max_gap=5, target_frames=[1])
+    assert scoped['target_frames'] == [1]
+    assert scoped['n_attempts'] == 0
+    with np.load(Path(scoped_out) / 'chunk_00000_0003.npz') as z:
+        assert np.diff(z['frame_offsets']).tolist() == counts
 
 
 def _write_case(case, rows):
@@ -366,3 +374,49 @@ def test_head_fill_walks_back_from_the_first_detection():
     for f in (0, 1, 2):
         assert len(by_fid[f]['xy_px']) == 1
         assert abs(float(by_fid[f]['xy_px'][0][0]) - (300.0 + (f - 3))) < 3
+
+
+def test_rim_recovery_uses_selected_frames_after_head_fill(tmp_path):
+    existing = (150, 350)
+    late_track = (320, 350)
+    image_only = (530, 350)
+    excluded = (530, 520)
+    image = _frame([existing, late_track, image_only, excluded])
+    raw = tmp_path / 'raw'
+    raw.mkdir()
+    for f in range(3):
+        assert cv2.imwrite(str(raw / ('f_%04d.png' % f)), image)
+    mask = np.full(image.shape, 255, np.uint8)
+    cv2.circle(mask, excluded, 45, 0, -1)
+    mask_path = tmp_path / 'mask.png'
+    assert cv2.imwrite(str(mask_path), mask)
+
+    case = tmp_path / 'in' / 'sequences' / 'demo'
+    case.mkdir(parents=True)
+    frames = _frames([(0, [(existing, 0)]),
+                      (1, [(existing, 0), (late_track, 1)]),
+                      (2, [(existing, 0), (late_track, 1)])])
+    source = case / 'chunk_00000_00002.npz'
+    arrays = {k: np.concatenate([rec[k] for _, rec in frames]) for k in frames[0][1]}
+    np.savez_compressed(source, **arrays, frame_ids=np.arange(3),
+                        frame_offsets=np.array([0, 1, 3, 5]), schema_version=np.asarray('chunk/v1'))
+    source_bytes = source.read_bytes()
+    (case / 'run_config.json').write_text(
+        json.dumps({'linker': 'v2', 'link_gap': 5, 'scale_levels': [0, 255]}), encoding='utf8')
+    (case / 'dataset.json').write_text(
+        json.dumps({'boundary': {'mask': str(mask_path)}}), encoding='utf8')
+
+    out = tmp_path / 'out'
+    assert main(['refine', '--case-dir', str(case), '--raw', str(raw), '--out', str(out),
+                 '--head-fill', '2', '--recover-rim', '0']) == 0
+    seq = out / 'sequences' / case.name
+    report = json.loads((seq / 'refine.json').read_text(encoding='utf8'))
+    assert report['recovery']['requested_frames'] == [0]
+    assert report['recovery']['seed_method'] == 'masked_rim'
+    assert report['recovery']['frames'] == [{'frame': 0, 'n': 1}]
+    with np.load(seq / source.name, allow_pickle=False) as z:
+        assert np.diff(z['frame_offsets']).tolist() == [3, 2, 2]
+        assert np.linalg.norm(z['xy_px'][:3] - image_only, axis=1).min() < 2
+        assert z['recovered'][:3].sum() == 2
+        assert np.array_equal(z['xy_px'][0], existing)
+    assert source.read_bytes() == source_bytes

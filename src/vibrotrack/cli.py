@@ -284,8 +284,12 @@ def _cmd_review(args):
     frames_dir = out_dir / 'frames'
     frames_dir.mkdir(parents=True, exist_ok=True)
 
+    from .review_workflow import review_frames
+    extra = review_frames(args.review_record, case_dir.name) if args.review_record else None
     queue, selected = review_mod.build_queue(
-        case_dir, expected_count=args.expected_n, max_frames=args.max_frames)
+        case_dir, expected_count=args.expected_n, max_frames=args.max_frames, extra_frames=extra)
+    if args.review_record:
+        queue['review_record_sha256'] = review_mod._sha256(args.review_record)
     queue['source_chunks'] = [
         {'file': p.name, 'sha256': review_mod._sha256(p)}
         for p in review_mod._chunks(case_dir)]
@@ -364,12 +368,14 @@ def _cmd_refine(args):
         min_sep=args.min_sep, limit=args.limit, force=args.force, verbose=args.verbose,
         incremental=not args.full_relink, workers=args.workers,
         min_track_length=args.min_track_length, recover=args.recover,
-        head_fill=args.head_fill)
+        head_fill=args.head_fill, recover_rim_frames=args.recover_rim)
     print('case:      %s' % rec['case'])
     print('gaps:      %d; attempts: %d; recovered: %d; rejected: %d' % (
         rec['n_gaps'], rec['n_attempts'], rec['n_recovered'], rec['n_rejected']))
     if rec.get('recovery', {}).get('enabled'):
-        print('detector:  +%d rows from Hough seeds' % rec['recovery']['n_added'])
+        recovery = rec['recovery']
+        seeds = 'masked rim' if recovery['seed_method'] == 'masked_rim' else 'Hough'
+        print('detector:  +%d rows from %s seeds' % (recovery['n_added'], seeds))
     print('rows:      %d (%s re-link, linker %s, gap %d)' % (
         rec['n_detections'], rec.get('link_mode', 'full'), rec['linker'], rec['link_gap']))
     print('tracks:    %d; gap rows: %d' % (rec['n_tracks'], rec['n_gap_rows']))
@@ -506,7 +512,21 @@ def _cmd_accept(args):
 
 
 def _cmd_verify(args):
-    report, bad = batch_mod.verify(args.batch_dir)
+    root = Path(args.batch_dir).resolve()
+    if (root / 'FROZEN.json').is_file():
+        receipt = batch_mod.verify_frozen(root)
+        if args.receipt:
+            path = Path(args.receipt).resolve()
+            if path.is_relative_to(root):
+                raise ValueError('--receipt must be outside the frozen archive')
+            with path.open('x', encoding='utf-8') as f:
+                json.dump(receipt, f, indent=2)
+                f.write('\n')
+        print('VERIFY FROZEN OK: %d files, SHA-256 %s' % (receipt['n_files'], receipt['frozen_sha256']))
+        return 0
+    if args.receipt:
+        raise ValueError('--receipt is only available when verifying a frozen archive')
+    report, bad = batch_mod.verify(args.batch_dir, min_center=args.min_center, min_angle=args.min_angle)
     _print_accept(report)
     for seq, problem in bad:
         print('FAIL %s: %s' % (seq, problem))
@@ -516,7 +536,8 @@ def _cmd_verify(args):
 
 
 def _cmd_archive(args):
-    dest, frozen = batch_mod.archive(args.batch_dir, args.archive_root, force=args.force)
+    dest, frozen = batch_mod.archive(args.batch_dir, args.archive_root, force=args.force,
+                                     level=args.level, review_manifest=args.review_manifest)
     print('archived: %s (%d files, %.1f MB)'
           % (dest, frozen['n_files'], frozen['total_bytes'] / 1e6))
     return 0
@@ -630,6 +651,8 @@ def build_parser():
     p.add_argument('--max-frames', type=int, default=0,
                    help='optional cap on flagged frames (0 = all)')
     p.add_argument('--force', action='store_true', help='replace a non-empty output directory')
+    p.add_argument('--review-record', default=None,
+                   help='common review record; include explicit events even when counts agree')
     p.set_defaults(func=_cmd_review)
 
     p = sub.add_parser('audit', help='flag triangle-void false centres on a finished case')
@@ -694,8 +717,11 @@ def build_parser():
                    help='parallel fitting processes; each frame is decoded once (default 1)')
     p.add_argument('--min-track-length', type=int, default=0,
                    help='drop identities shorter than this many frames before gap finding (0 = keep all)')
-    p.add_argument('--recover', action='store_true',
-                   help='add detections the template missed: Hough seeds + local fit + marker veto')
+    spatial = p.add_mutually_exclusive_group()
+    spatial.add_argument('--recover', action='store_true',
+                         help='Hough seeds + local fit on all frames')
+    spatial.add_argument('--recover-rim', type=int, nargs='+', default=(), metavar='FRAME',
+                         help='try masked rim seeds on selected zero-based frames after track-based recovery')
     p.add_argument('--head-fill', type=int, default=0,
                    help='extend tracks backwards up to N frames from their first detection')
     p.add_argument('--verbose', action='store_true', help='print every attempt')
@@ -745,18 +771,23 @@ def build_parser():
 
     for name, func, text in (
         ('accept', _cmd_accept, 'run the admission gate'),
-        ('verify', _cmd_verify, 're-hash products and re-run accept'),
+        ('verify', _cmd_verify, 'recheck a batch or independently read back a frozen archive'),
     ):
         p = sub.add_parser(name, help=text)
         p.add_argument('--batch-dir', required=True)
         p.add_argument('--min-center', type=float, default=None)
         p.add_argument('--min-angle', type=float, default=None)
+        if name == 'verify':
+            p.add_argument('--receipt', help='write a new readback receipt outside a frozen archive')
         p.set_defaults(func=func)
 
     p = sub.add_parser('archive', help='copy a batch to an immutable archive and write FROZEN.json')
     p.add_argument('--batch-dir', required=True)
     p.add_argument('--archive-root', required=True)
-    p.add_argument('--force', action='store_true')
+    p.add_argument('--level', choices=batch_mod.ARCHIVE_LEVELS, default='technical',
+                   help='technical backup, operator-accepted tracking, or verified original-image truth')
+    p.add_argument('--review-manifest', help='batch-local approval manifest for tracking or truth')
+    p.add_argument('--force', action='store_true', help='replace a technical snapshot and keep its backup')
     p.set_defaults(func=_cmd_archive)
     return ap
 

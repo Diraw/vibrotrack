@@ -21,6 +21,7 @@ import hashlib
 import json
 import shutil
 import tempfile
+import uuid
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -38,6 +39,7 @@ REQUIRED = [
 ]
 PER_DETECTION = [k for k in REQUIRED if k not in ('frame_ids', 'frame_offsets')]
 DEFAULT_GATE = {'min_center_rate': 0.90, 'min_angle_rate': 0.90}
+ARCHIVE_LEVELS = ('technical', 'tracking', 'truth')
 
 
 def _chunk(seq_dir):
@@ -127,6 +129,8 @@ def _index_case(seq_dir, allow_missing_geometry):
 
 def build_index(batch_dir, gate=None, allow_missing_geometry=False):
     batch_dir = Path(batch_dir).resolve()
+    if (batch_dir / 'FROZEN.json').exists():
+        raise ValueError('frozen archives are read-only; use vibrotrack verify')
     seq_root = batch_dir / 'sequences'
     if not seq_root.is_dir():
         raise FileNotFoundError('batch has no sequences/ directory: %s' % batch_dir)
@@ -221,9 +225,9 @@ def _check_sequence(batch_dir, rec, gate):
         n_frames = int(len(frame_ids))
         n_tracks = int(len(np.unique(seg)))
 
-    if rec.get('frames_covered') != rec.get('frames_expected'):
-        problems.append('frames_covered %s != frames_expected %s'
-                        % (rec.get('frames_covered'), rec.get('frames_expected')))
+    if n_frames != rec.get('frames_covered') or n_frames != rec.get('frames_expected'):
+        problems.append('actual frames %s, indexed %s, expected %s'
+                        % (n_frames, rec.get('frames_covered'), rec.get('frames_expected')))
     if rec.get('npz_sha256') and schema.sha256(npz_path) != rec['npz_sha256']:
         problems.append('npz sha256 does not match index')
     geom_path = seq_dir / 'geometry.json'
@@ -248,13 +252,32 @@ def _check_sequence(batch_dir, rec, gate):
     }
 
 
-def accept(batch_dir, min_center=None, min_angle=None):
+def _index_membership(batch_dir, index):
+    sequence_dir = batch_dir / 'sequences'
+    names = [rec['sequence'] for rec in index['sequences']]
+    if any(not isinstance(name, str) or not name or name in ('.', '..') or
+           any(ch in name for ch in '/\\:') for name in names):
+        raise ValueError('index has an invalid sequence name')
+    actual = {path.name for path in sequence_dir.iterdir() if path.is_dir()}
+    if len(names) != len(set(names)) or set(names) != actual:
+        raise ValueError('index sequence list does not match the batch; run `vibrotrack index` again')
+    for rec in index['sequences']:
+        if _chunk(sequence_dir / rec['sequence']).name != rec['npz_file']:
+            raise ValueError('indexed chunk does not match the sequence: ' + rec['sequence'])
+        if not rec.get('npz_sha256') or not rec.get('dataset_sha256'):
+            raise ValueError('index is missing a chunk or dataset hash: ' + rec['sequence'])
+
+
+def accept(batch_dir, min_center=None, min_angle=None, *, write_report=True):
     batch_dir = Path(batch_dir).resolve()
+    if write_report and (batch_dir / 'FROZEN.json').exists():
+        raise ValueError('frozen archives are read-only; use `vibrotrack verify`')
     index_path = batch_dir / 'index.json'
     if not index_path.exists():
         raise FileNotFoundError('missing index.json; run `vibrotrack index` first: %s' % index_path)
-    index_bytes = index_path.read_bytes()
-    index = json.loads(index_bytes)
+    index_sha256 = schema.sha256(index_path)
+    index = schema.read_json(index_path)
+    _index_membership(batch_dir, index)
     gate = dict(DEFAULT_GATE, **(index.get('gate') or {}))
     if min_center is not None:
         gate['min_center_rate'] = float(min_center)
@@ -263,7 +286,7 @@ def accept(batch_dir, min_center=None, min_angle=None):
     results = [_check_sequence(batch_dir, rec, gate) for rec in index['sequences']]
     report = {
         'schema_version': schema.SCHEMA_ACCEPTANCE,
-        'index_sha256': hashlib.sha256(index_bytes).hexdigest(),
+        'index_sha256': index_sha256,
         'accepted': bool(results) and all(r['ok'] for r in results),
         'gate': {
             **gate,
@@ -284,16 +307,24 @@ def accept(batch_dir, min_center=None, min_angle=None):
         'n_failed': sum(1 for r in results if not r['ok']),
         'sequences': results,
     }
-    schema.write_json(batch_dir / 'acceptance.json', report)
+    if schema.sha256(index_path) != index_sha256:
+        raise ValueError('index changed while checking the batch; retry verification')
+    if write_report:
+        schema.write_json(batch_dir / 'acceptance.json', report)
     return report
 
 
-def verify(batch_dir):
+def verify(batch_dir, min_center=None, min_angle=None, *, write_report=True):
     batch_dir = Path(batch_dir).resolve()
+    if (batch_dir / 'FROZEN.json').exists():
+        verify_frozen(batch_dir)
+        write_report = False
     index_path = batch_dir / 'index.json'
     if not index_path.exists():
         raise FileNotFoundError('missing index.json; run `vibrotrack index` first: %s' % index_path)
+    index_sha256 = schema.sha256(index_path)
     index = schema.read_json(index_path)
+    _index_membership(batch_dir, index)
     bad = []
     for rec in index['sequences']:
         seq_dir = batch_dir / 'sequences' / rec['sequence']
@@ -314,23 +345,66 @@ def verify(batch_dir):
                 bad.append((rec['sequence'], 'missing ' + name))
             elif schema.sha256(p) != expected:
                 bad.append((rec['sequence'], 'hash mismatch: ' + name))
-    report = accept(batch_dir)
+    report = accept(batch_dir, min_center, min_angle, write_report=False)
+    if report['index_sha256'] != index_sha256:
+        raise ValueError('index changed while verifying the batch')
+    if write_report:
+        schema.write_json(batch_dir / 'acceptance.json', report)
     return report, bad
 
 
-def _archive_acceptance(path, force):
-    if not path.exists():
-        if force:
-            return None
-        raise FileNotFoundError(
-            'refusing to archive without acceptance.json; run `vibrotrack accept` first (%s)' % path)
+def _file_manifest(root, *, ignore=None):
+    files = []
+
+    def collect(folder):
+        entries = sorted(folder.iterdir())
+        skipped = ignore(str(folder), [p.name for p in entries]) if ignore else ()
+        for p in entries:
+            if p.name in skipped or p == root / 'FROZEN.json':
+                continue
+            if p.is_symlink() or p.resolve() != p:
+                raise ValueError('archive contains a linked path: ' + str(p))
+            if p.is_dir():
+                collect(p)
+            elif p.is_file():
+                files.append({'path': p.relative_to(root).as_posix(),
+                              'bytes': p.stat().st_size, 'sha256': schema.sha256(p)})
+            else:
+                raise ValueError('archive contains a special file: ' + str(p))
+
+    collect(root)
+    return sorted(files, key=lambda p: p['path'])
+
+
+def verify_frozen(archive_dir):
+    """Independently validate a frozen directory without writing into it."""
+    root = Path(archive_dir).resolve()
+    path = root / 'FROZEN.json'
+    if path.is_symlink():
+        raise ValueError('frozen manifest must be a local file: ' + str(path))
+    frozen = schema.read_json(path)
+    if frozen.get('schema_version') != 'frozen/v1':
+        raise ValueError('unsupported frozen manifest: ' + str(path))
+    files = _file_manifest(root)
+    expected = frozen['files']
+    if (frozen['n_files'] != len(files) or frozen['total_bytes'] != sum(f['bytes'] for f in files)
+            or sorted(expected, key=lambda f: f['path']) != files):
+        raise ValueError('frozen archive file list, size or SHA-256 mismatch: ' + str(root))
+    return {'schema_version': 'frozen-readback/v1', 'archive': str(root),
+            'verified_at': schema.now_iso(), 'archive_level': frozen.get('archive_level', 'legacy'),
+            'frozen_sha256': schema.sha256(path), 'n_files': len(files), 'total_bytes': frozen['total_bytes']}
+
+
+def _archive_acceptance(path):
+    if not path.is_file():
+        raise FileNotFoundError('run vibrotrack accept before archiving: ' + str(path))
     report = schema.read_json(path)
-    if not force and not report.get('accepted'):
-        raise ValueError('refusing to archive a rejected batch; fix the gate or use --force')
+    if report.get('accepted') is not True:
+        raise ValueError('refusing to archive a rejected batch')
     return report
 
 
-def _validate_archive(snapshot, case_names, files, force):
+def _validate_archive(snapshot, case_names, files):
     def check_cases(record, filename):
         names = [rec['sequence'] for rec in record['sequences']]
         if len(names) != len(case_names) or set(names) != case_names:
@@ -338,18 +412,15 @@ def _validate_archive(snapshot, case_names, files, force):
 
     if {p.name for p in (snapshot / 'sequences').glob('*') if p.is_dir()} != case_names:
         raise ValueError('archive snapshot is missing cases. Retry archive.')
-    acceptance = _archive_acceptance(snapshot / 'acceptance.json', force)
-    if acceptance is not None:
-        check_cases(acceptance, 'acceptance.json')
+    acceptance = _archive_acceptance(snapshot / 'acceptance.json')
+    check_cases(acceptance, 'acceptance.json')
     index_path = snapshot / 'index.json'
     if not index_path.exists():
-        if force:
-            return
         raise FileNotFoundError('archive snapshot is missing index.json. Re-index and retry archive.')
     index = schema.read_json(index_path)
     check_cases(index, 'index.json')
     hashes = {f['path']: f['sha256'] for f in files}
-    accepted_index = (acceptance or {}).get('index_sha256')
+    accepted_index = acceptance.get('index_sha256')
     if accepted_index is not None and hashes['index.json'] != accepted_index:
         raise ValueError('archive snapshot index hash disagrees with acceptance.json. Re-run accept and retry archive.')
     for rec in index['sequences']:
@@ -372,7 +443,7 @@ def _validate_archive(snapshot, case_names, files, force):
                 raise ValueError(f'archive snapshot hash disagrees with index.json: {relpath}. Re-index and retry archive.')
 
 
-def archive(batch_dir, archive_root, force=False):
+def archive(batch_dir, archive_root, force=False, *, level='technical', review_manifest=None):
     """Copy a verified batch to an immutable archive directory and write FROZEN.json."""
     batch_dir = Path(batch_dir).resolve()
     archive_root = Path(archive_root).resolve()
@@ -381,13 +452,21 @@ def archive(batch_dir, archive_root, force=False):
     if (archive_root.is_relative_to(batch_dir) or batch_dir.is_relative_to(resolved_dest)
             or resolved_dest.parent != archive_root or dest.is_symlink()):
         raise ValueError('archive destination must be outside the source batch and must not be a symlink')
+    if level not in ARCHIVE_LEVELS:
+        raise ValueError('unsupported archive level: ' + str(level))
+    if (level == 'technical') != (review_manifest is None):
+        raise ValueError('tracking and truth archives require --review-manifest; technical does not use it')
+    if force and level != 'technical':
+        raise ValueError('--force can only replace an existing technical snapshot')
+    if (batch_dir / 'FROZEN.json').exists():
+        raise ValueError('use a new batch directory for an archive revision')
+    _archive_acceptance(batch_dir / 'acceptance.json')
+    manifest_rel = Path(review_manifest).resolve().relative_to(batch_dir) if review_manifest is not None else None
     seq_root = batch_dir / 'sequences'
     cases = sorted(p for p in seq_root.glob('*') if p.is_dir())
     case_names = {case.name for case in cases}
-    if not force:
-        _archive_acceptance(batch_dir / 'acceptance.json', force)
-        if dest.exists():
-            raise FileExistsError('archive target already exists: %s (use --force to replace)' % dest)
+    if dest.exists() and not force:
+        raise FileExistsError('archive target already exists: ' + str(dest))
     ignore_transient = shutil.ignore_patterns('dets_*', 'progress.json', '*.tmp.npz',
                                               '__pycache__', '.pytest_cache', LOCK_NAME, STAGE_NAME)
 
@@ -404,7 +483,6 @@ def archive(batch_dir, archive_root, force=False):
     temporary = Path(tempfile.mkdtemp(prefix='.vibrotrack-archive-', dir=archive_root))
     snapshot = temporary / 'snapshot'
     previous = temporary / 'previous'
-    published = False
     try:
         with ExitStack() as locks:
             for case in cases:
@@ -412,14 +490,29 @@ def archive(batch_dir, archive_root, force=False):
                 require_published(case)
             if {p.name for p in seq_root.glob('*') if p.is_dir()} != case_names:
                 raise RuntimeError(f'case set changed while preparing archive: {seq_root}. Retry archive.')
+            source_files = _file_manifest(batch_dir, ignore=ignore)
             shutil.copytree(batch_dir, snapshot, ignore=ignore)
+            files = _file_manifest(snapshot)
+            _validate_archive(snapshot, case_names, files)
+            if files != source_files or _file_manifest(batch_dir, ignore=ignore) != source_files:
+                raise ValueError('batch changed during staging; retry from a stable candidate')
 
-        files = [{'path': p.relative_to(snapshot).as_posix(), 'bytes': p.stat().st_size,
-                  'sha256': schema.sha256(p)}
-                 for p in sorted(snapshot.rglob('*')) if p.is_file() and p.name != 'FROZEN.json']
-        _validate_archive(snapshot, case_names, files, force)
+        saved = _archive_acceptance(snapshot / 'acceptance.json')
+        gate = saved.get('gate') or {}
+        report, mismatches = verify(snapshot, gate.get('min_center_rate'), gate.get('min_angle_rate'),
+                                    write_report=False)
+        if not report['accepted'] or mismatches:
+            problems = mismatches + [(r['sequence'], ', '.join(r['problems']))
+                                     for r in report['sequences'] if not r['ok']]
+            raise ValueError('staged batch failed verification: ' + str(problems))
+        if manifest_rel is not None:
+            from .review_workflow import check_archive_review
+            checks = check_archive_review(snapshot, snapshot / manifest_rel, level)
+            schema.write_json(snapshot / 'archive_acceptance.json', checks)
+            files = _file_manifest(snapshot)
         frozen = {
             'schema_version': 'frozen/v1',
+            'archive_level': level,
             'frozen_at': schema.now_iso(),
             'source': str(batch_dir),
             'n_files': len(files),
@@ -427,10 +520,17 @@ def archive(batch_dir, archive_root, force=False):
             'files': files,
         }
         schema.write_json(snapshot / 'FROZEN.json', frozen)
+        verify_frozen(snapshot)
+        lock = archive_root / ('.' + dest.name + '.archive.lock')
+        with lock.open('x', encoding='utf-8') as lock_file:
+            lock_file.write(str(batch_dir) + '\n')
         try:
             if dest.exists():
                 if not force:
                     raise FileExistsError('archive target already exists: %s (use --force to replace)' % dest)
+                old = schema.read_json(dest / 'FROZEN.json')
+                if old.get('archive_level', 'legacy') != 'technical':
+                    raise ValueError('choose a new batch name for an approved or legacy archive revision')
                 dest.rename(previous)
             snapshot.rename(dest)
         except BaseException:
@@ -443,9 +543,13 @@ def archive(batch_dir, archive_root, force=False):
                 except OSError as error:
                     raise RuntimeError(f'could not restore previous archive from {previous}') from error
             raise
-        published = True
+        finally:
+            lock.unlink()
+        if previous.exists():
+            backup = archive_root / ('.' + dest.name + '.backup-' + uuid.uuid4().hex)
+            previous.rename(backup)
         return dest, frozen
     finally:
-        # Leave the backup available if restoration failed.
-        if published or not previous.exists():
+        # Leave the old copy available if restoration or backup publication failed.
+        if not previous.exists():
             shutil.rmtree(temporary, ignore_errors=True)
